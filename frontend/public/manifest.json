@@ -1,14 +1,14 @@
 {
   "name": "AirBeam",
   "short_name": "AirBeam",
-  "description": "A simple and secure way to share files.",
+  "description": "Send files, folders and text to any device. No login.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#faf7f0",
-  "theme_color": "#8b968e",
+  "background_color": "#f1faee",
+  "theme_color": "#f1faee",
   "icons": [
     {
       "src": "/apple-touch-icon.png",

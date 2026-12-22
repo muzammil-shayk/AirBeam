@@ -1,84 +1,78 @@
-# 🚀 AirBeam | Fast, Free & Secure No-Login File Sharing
+# AirBeam
 
-[![React](https://img.shields.io/badge/Frontend-React-61DAFB?logo=react&logoColor=black)](https://reactjs.org/)
-[![Node.js](https://img.shields.io/badge/Backend-Node.js-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![MongoDB](https://img.shields.io/badge/Database-MongoDB_Atlas-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/cloud/atlas)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+Share files, a folder or pasted text without an account. Everything is encrypted in your browser and stops opening after 5 minutes.
 
-**AirBeam** is a high-performance, minimalist file-sharing platform designed for speed and security. Upload multiple files, get a unique shareable key or QR code, and let your recipients download everything as a single ZIP—**all without ever creating an account.**
+<https://airbeam.onrender.com>
 
----
+## Features
 
-## ✨ Key Features
+- Send files, a whole folder or pasted text: up to 1000 files, 200 MB in total.
+- Several files or a folder are zipped in the sender's browser.
+- End-to-end encrypted with AES-256-GCM.
+- Share a 12-character key (`XXXX-XXXX-XXXX`), a link or a QR code.
+- Anyone with the key or link can download as often as they like for 5 minutes.
 
-- **⚡ No-Login Required**: Start sharing instantly. No email, no passwords, no friction.
-- **📦 Multi-File Albums**: Upload up to 10 files (200MB total) and share them as a single collection.
-- **📱 QR Code Sharing**: Integrated with **AirQR API** for seamless mobile-to-desktop transfers.
-- **⏳ Real-Time Expiration**: Files are automatically deleted after 5 minutes for maximum privacy.
-- **🔒 Secure Storage**: Powered by **MongoDB GridFS** for robust and scalable file handling.
-- **🎨 Premium UI**: A sleek, responsive design with real-time countdown timers and delightful micro-animations.
+## Stack
 
----
+- **Frontend:** React, Vite, Tailwind CSS, Axios, JSZip, Lucide icons, Web Crypto.
+- **Backend:** Node.js, Express, Multer, Mongoose, node-cron.
+- **Storage:** MongoDB GridFS.
+- **QR codes:** [AirQR](https://airqr.vercel.app).
 
-## 🛠️ Tech Stack
+## Quick start
 
-- **Frontend**: React, TailwindCSS (for sleek styling), Lucide Icons.
-- **Backend**: Node.js, Express, Multer (multi-part handling).
-- **Storage**: MongoDB GridFS (efficient large file storage).
-- **Cleanup**: Node-cron (automated 5-minute ephemeral deletion logic).
+You need Node.js, npm and a MongoDB database. There is no root `package.json`, so install each folder separately.
 
----
-
-## 🚀 Quick Start
-
-### 1. Clone & Install
 ```bash
 git clone https://github.com/muzammil-shayk/AirBeam.git
 cd AirBeam
-npm install
+(cd backend && npm install)
+(cd frontend && npm install)
 ```
 
-### 2. Configure Environment
-Create a `.env` file in the `backend/` directory:
+Create `backend/.env`:
+
 ```env
-PORT=5000
-MONGO_URI=your_mongodb_atlas_connection_string
-FRONTEND_URL=http://localhost:3000
+MONGO_URI=your_mongodb_connection_string
+PORT=5001
 ```
 
-### 3. Run Locally
+Create `frontend/.env.local`. Without it, the frontend calls the hosted backend.
+
+```env
+VITE_API_URL=http://localhost:5001
+```
+
+Run the two servers in separate terminals:
+
 ```bash
-# Start Backend
-cd backend
-npm run dev
-
-# Start Frontend (Search for http://localhost:5173)
-cd ../frontend
-npm run dev
+cd backend && npm run dev
 ```
 
----
-
-## 🔌 API Integration (AirQR)
-
-AirBeam uses the **AirQR API** to generate high-resolution, black-and-white QR codes for every upload session. Want to use it in your own project?
-
-```http
-GET https://airqr.vercel.app/api/qr?data=https://airbeam.onrender.com/?key=YOUR_KEY
+```bash
+cd frontend && npm run dev
 ```
 
----
+Open <http://localhost:5173>. The backend accepts browser requests from that address and from the hosted site only. Encryption needs `https` or `localhost`.
 
-## 🛡️ Security & Privacy
+## Security and privacy
 
-Files uploaded to AirBeam are stored temporarily and are **permanently destroyed** from our servers 5 minutes after upload. We do not log user data or track file contents.
+- The sender's browser encrypts and the receiver's browser decrypts. File names and contents are encrypted too.
+- The server stores only encrypted data, its size and time, and an ID derived from the key. It never receives the key.
+- A shared link carries the secret after `#`. Browsers do not send that part to servers.
+- The QR code is drawn in your browser by AirQR's `/embed` page, loaded in a frame. AirQR's server does not receive the link.
+- After 5 minutes an upload stops opening. A cleanup job runs every minute and deletes the data.
+- AirBeam's own database and logs store no IP addresses.
 
----
+The encryption format is described in [`frontend/src/lib/e2e.js`](frontend/src/lib/e2e.js).
 
-## 📜 License
+### Limits
 
-Distributed under the MIT License. See `LICENSE` for more information.
+- Anyone who has the key or link can open the content.
+- You have to trust the code that AirBeam and AirQR serve to your browser.
+- The hosting provider sees visitors' IP addresses.
+- The server sees when something was uploaded and its size. Small items are padded, so their size is only approximate.
 
----
+## Licence
 
-Created with ❤️ by the AirBeam Team.
+MIT. See [LICENSE](LICENSE).

@@ -4,7 +4,6 @@ import cors from "cors";
 import dotenv from "dotenv";
 import uploadRoutes from "./routes/upload.js";
 import downloadRoutes from "./routes/download.js";
-import FileMeta from "./models/FileMeta.js";
 import cleanupOldFiles from "./services/cleanup.js";
 import cron from "node-cron";
 
@@ -17,7 +16,6 @@ const corsOptions = {
   allowedHeaders: ["Content-Type", "Authorization"],
 };
 app.use(cors(corsOptions));
-app.use(express.json());
 
 // Connect to MongoDB. Mongoose retries on its own, so a failure here is
 // logged and left alone rather than taking the whole process down with it.
@@ -26,21 +24,23 @@ mongoose
   .then(() => console.log("MongoDB connected"))
   .catch((err) => console.error("MongoDB connection error:", err));
 
-// Scheduled outside the connect promise: if Mongo is unreachable at boot, the
-// keep-alive ping below still has to run or Render puts the instance to sleep.
-cron.schedule("*/6 * * * *", async () => {
+// Both jobs are scheduled outside the connect promise: if Mongo is unreachable at
+// boot, the keep-alive ping still has to run or Render puts the instance to sleep.
+cron.schedule("* * * * *", async () => {
   try {
     await cleanupOldFiles();
   } catch (err) {
     console.error("Cleanup job failed:", err);
   }
+});
+cron.schedule("*/6 * * * *", () => {
   // Render free tier sleeps after 15 min without inbound HTTP traffic.
   // Hitting our own public URL counts as inbound and keeps the instance awake.
   if (process.env.RENDER_EXTERNAL_URL) {
     fetch(process.env.RENDER_EXTERNAL_URL).catch(() => {});
   }
 });
-console.log("Cleanup cron job scheduled.");
+console.log("Cleanup and keep-alive jobs scheduled.");
 
 app.get("/", (req, res) => {
   res.send("AirBeam Backend API is running!");

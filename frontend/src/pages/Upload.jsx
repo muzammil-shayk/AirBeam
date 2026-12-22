@@ -1,56 +1,35 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import axios from "axios";
-import { UploadCloud, X, Copy, FileText, Folder } from "lucide-react";
-import CountdownTimer from "../components/CountdownTimer.jsx";
-import SEOSection from "../components/SEOSection.jsx";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { FilesArt, FolderArt } from "../components/Art.jsx";
+import { TimeUp } from "../components/CountdownTimer.jsx";
+import FileRow from "../components/FileRow.jsx";
 import HomeScreenHint from "../components/HomeScreenHint.jsx";
-import { UPLOAD, LIMITS } from "../content.js";
+import KeyCard from "../components/KeyCard.jsx";
+import ModeTabs from "../components/ModeTabs.jsx";
+import Progress from "../components/Progress.jsx";
+import { KEY, LIMITS, UPLOAD } from "../content.js";
+import { reasonFor, send } from "../lib/api.js";
+import { touchOnly } from "../lib/device.js";
+import {
+  canPickFolders,
+  entryKey,
+  formatBytes,
+  isJunk,
+  textTooBig,
+  toEntry,
+  toRows,
+  totalBytes,
+  walk,
+} from "../lib/files.js";
+import { prepareKey } from "../lib/keys.js";
+import { forget, recall, remember } from "../lib/session.js";
 
-// Files nobody means to share. Dropped silently when they ride along in a folder.
-const JUNK = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-
-const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
-const entryKey = (e) => `${e.path}|${e.file.size}|${e.file.lastModified}`;
-const toEntry = (file) => ({ file, path: file.webkitRelativePath || file.name });
-
-const formatBytes = (bytes) => {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-};
-
-// readEntries returns the directory in batches (about 100): call it until it comes back empty.
-const readAll = (reader) =>
-  new Promise((resolve, reject) => {
-    const all = [];
-    const next = () =>
-      reader.readEntries((batch) => {
-        if (batch.length === 0) resolve(all);
-        else {
-          all.push(...batch);
-          next();
-        }
-      }, reject);
-    next();
-  });
-
-// Flatten a dropped file or directory entry into { file, path } pairs. Empty folders add nothing.
-const walk = async (entry, out) => {
-  if (out.length > LIMITS.maxFiles) return; // already over the cap, stop reading
-  if (entry.isFile) {
-    const file = await new Promise((res, rej) => entry.file(res, rej));
-    out.push({ file, path: entry.fullPath.replace(/^\//, "") });
-  } else if (entry.isDirectory) {
-    for (const child of await readAll(entry.createReader())) {
-      await walk(child, out);
-    }
-  }
-};
-
-// Folder picking needs webkitdirectory and a desktop-style pointer; phones only get "Choose files".
-const canPickFolders = () =>
-  "webkitdirectory" in document.createElement("input") &&
-  !window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+const MODES = canPickFolders(
+  navigator,
+  "webkitdirectory" in document.createElement("input"),
+)
+  ? ["files", "folder", "text"]
+  : ["files", "text"];
 
 // On Android, "*/*" makes Chrome open a chooser with Camera/Camcorder/Recorder first.
 // "application/octet-stream" skips those and goes straight to the file apps (Samsung My Files, Files)
@@ -59,100 +38,102 @@ const FILE_ACCEPT = /android/i.test(navigator.userAgent)
   ? "application/octet-stream"
   : "*/*";
 
-const Upload = () => {
-  // Single source of truth for the reverse (clear) animation: also fed to CSS as --reverse-ms below.
-  const REVERSE_ANIMATION_MS = 1000;
+const START = { stage: "sending", percent: 0 };
+
+const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
+
+const Upload = ({ active }) => {
+  const [mode, setMode] = useState("files");
   // Each staged item is { file, path }; path is the relative path ("photos/a.jpg") or the plain name.
   const [files, setFiles] = useState([]);
+  const [text, setText] = useState("");
+  const [sent, setSent] = useState(() => recall("sent"));
+  const [expired, setExpired] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState("");
-  const [downloadKey, setDownloadKey] = useState(null);
-  const [previewUrls, setPreviewUrls] = useState({});
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [createdAt, setCreatedAt] = useState(null);
-  const [isExpired, setIsExpired] = useState(false);
-  const [isResetAnimating, setIsResetAnimating] = useState(false);
+  const [progress, setProgress] = useState(START);
+  const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [folderPicker] = useState(canPickFolders);
-  const fileInputRef = useRef(null);
-  const folderInputRef = useRef(null);
-  const clearTimerRef = useRef(null);
+  const [touch] = useState(touchOnly);
+  const headRef = useRef(null);
+  const folioRef = useRef(null);
+  const inputRefs = { files: useRef(null), folder: useRef(null) };
+  const pickRef = useRef(null);
+  const sendRef = useRef(null);
   const filesRef = useRef(files);
+  const wasSent = useRef(sent);
+  const hadFiles = useRef(false);
 
-  const API_URL = import.meta.env.VITE_API_URL + "/api/upload";
+  const isText = mode === "text";
+  const busy = uploading || scanning;
+  const picker = mode === "folder" ? "folder" : "files";
+  const rows = toRows(files);
 
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
 
+  useEffect(() => {
+    if (active && !sent && !uploading) prepareKey();
+  }, [active, sent, uploading]);
+
+  const changeMode = (next) => {
+    setMode(next);
+    setError("");
+  };
+
   // Add picked or dropped items, enforcing the 1000-file and 200MB limits.
   const addEntries = (incoming) => {
     const current = filesRef.current;
+    const usable = incoming.filter((e) => !isJunk(e));
     const seen = new Set(current.map(entryKey));
-    const fresh = incoming.filter((e) => {
-      if (JUNK.has(baseName(e.path))) return false;
+    const fresh = usable.filter((e) => {
       const k = entryKey(e);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
+    const all = [...current, ...fresh];
 
-    if (current.length + fresh.length > LIMITS.maxFiles) {
-      setMessage(UPLOAD.tooManyFiles);
-      return;
-    }
-
-    const totalSize = [...current, ...fresh].reduce(
-      (acc, e) => acc + e.file.size,
-      0,
-    );
-    if (totalSize > LIMITS.maxBytes) {
-      setMessage(UPLOAD.tooBig);
-      return;
-    }
-
-    if (fresh.length > 0) {
-      setFiles((prev) => [...prev, ...fresh]);
-      setMessage("");
-      setDownloadKey(null);
-      setCreatedAt(null);
-      setIsExpired(false);
-      sessionStorage.removeItem("lastUpload");
-      window.history.replaceState({}, document.title, "/");
+    if (usable.length === 0) setError(UPLOAD.errors.emptyFolder);
+    else if (fresh.length === 0) setError(UPLOAD.errors.duplicate);
+    else if (all.length > LIMITS.maxFiles) setError(UPLOAD.errors.tooManyFiles);
+    else if (totalBytes(all) > LIMITS.maxBytes) setError(UPLOAD.errors.tooBig);
+    else {
+      setFiles(all);
+      setError("");
     }
   };
 
   // Used by both pickers; folder picks carry webkitRelativePath.
-  const handleFileChange = (e) => {
-    const selected = Array.from(e.target.files).map(toEntry);
+  const handlePicked = (e) => {
+    const picked = Array.from(e.target.files).map(toEntry);
     e.target.value = "";
-    addEntries(selected);
+    addEntries(picked);
   };
 
-  // Drag and drop handlers
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setDragging(true);
-  };
-
-  const handleDragLeave = (e) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
-  };
+  // The browser reports an empty folder exactly like a closed window, so say what may have happened.
+  useEffect(() => {
+    const input = inputRefs.folder.current;
+    const onCancel = () => setError(UPLOAD.errors.noFolder);
+    input?.addEventListener("cancel", onCancel);
+    return () => input?.removeEventListener("cancel", onCancel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sent]);
 
   const handleDrop = async (e) => {
-    e.preventDefault();
-    setDragging(false);
-
     // Both reads must happen before the first await: the drag data is cleared afterwards.
-    const droppedFiles = Array.from(e.dataTransfer.files);
+    const dropped = Array.from(e.dataTransfer.files);
     const entries = Array.from(e.dataTransfer.items || [])
       .filter((item) => item.kind === "file")
       .map((item) => item.webkitGetAsEntry?.())
       .filter(Boolean);
 
+    // The typed text stays; the files get their own list.
+    if (isText) setMode("files");
+
     if (!entries.some((entry) => entry.isDirectory)) {
-      addEntries(droppedFiles.map(toEntry));
+      addEntries(dropped.map(toEntry));
       return;
     }
 
@@ -163,499 +144,364 @@ const Upload = () => {
       addEntries(found);
     } catch (err) {
       console.error("Reading dropped folder failed:", err);
-      setMessage("Could not read the dropped folder. Please try again.");
+      setError(UPLOAD.errors.unreadable);
     } finally {
       setScanning(false);
     }
   };
 
-  // The staged list: loose files one row each, a folder as one row.
-  const rows = useMemo(() => {
-    const out = [];
-    const folders = new Map();
-    files.forEach((entry, index) => {
-      const slash = entry.path.indexOf("/");
-      if (slash === -1) {
-        out.push({ kind: "file", key: `f${index}`, index, entry });
-        return;
-      }
-      const name = entry.path.slice(0, slash);
-      let group = folders.get(name);
-      if (!group) {
-        group = { kind: "folder", key: `d${name}`, name, count: 0, size: 0 };
-        folders.set(name, group);
-        out.push(group);
-      }
-      group.count += 1;
-      group.size += entry.file.size;
-    });
-    return out;
-  }, [files]);
-
-  const totalSize = useMemo(
-    () => files.reduce((acc, e) => acc + e.file.size, 0),
-    [files],
-  );
-
-  // Create an object URL for image previews (loose images only: a folder never opens 500 of them)
-  useEffect(() => {
-    const newPreviewUrls = {};
-    files.forEach((entry, index) => {
-      if (!entry.path.includes("/") && entry.file.type.startsWith("image/")) {
-        newPreviewUrls[index] = URL.createObjectURL(entry.file);
-      }
-    });
-    setPreviewUrls(newPreviewUrls);
-
-    return () => {
-      Object.values(newPreviewUrls).forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [files]);
-
-  // Handle Enter key for upload
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Enter") {
-        if (files.length > 0 && !uploading && !downloadKey) {
-          handleUpload();
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files, uploading, downloadKey]);
-
-  // Restore session from sessionStorage on mount
-  useEffect(() => {
-    const lastUpload = sessionStorage.getItem("lastUpload");
-    if (lastUpload) {
-      try {
-        const { downloadKey, createdAt } = JSON.parse(lastUpload);
-
-        // Check if expired (5 mins = 300s)
-        const createdTime = new Date(createdAt).getTime();
-        const expirationTime = createdTime + 5 * 60 * 1000;
-
-        if (Date.now() < expirationTime) {
-          setDownloadKey(downloadKey);
-          setCreatedAt(createdAt);
-          setIsExpired(false);
-          setMessage(UPLOAD.successMessage);
-        } else {
-          sessionStorage.removeItem("lastUpload");
-        }
-      } catch (err) {
-        console.error("Failed to restore session:", err);
-        sessionStorage.removeItem("lastUpload");
-      }
-    }
-  }, []);
-
-  const dropStaleKey = () => {
-    if (downloadKey) {
-      setDownloadKey(null);
-      setCreatedAt(null);
-      setMessage("");
-      sessionStorage.removeItem("lastUpload");
-      window.history.replaceState({}, document.title, "/");
-    }
+  const handleRemove = (row, e) => {
+    // Keep the keyboard in the list: go to the neighbour before this row disappears.
+    const item = e.currentTarget.closest("li");
+    (item.nextElementSibling ?? item.previousElementSibling)
+      ?.querySelector("button")
+      ?.focus();
+    setFiles((prev) =>
+      prev.filter((entry) =>
+        row.kind === "folder"
+          ? !entry.path.startsWith(row.key)
+          : entry !== row.entry,
+      ),
+    );
+    setError("");
   };
 
-  // Remove a specific file
-  const handleRemoveFile = (indexToRemove) => {
-    setFiles((prev) => prev.filter((_, index) => index !== indexToRemove));
-    dropStaleKey();
-  };
-
-  // Remove a whole staged folder
-  const handleRemoveFolder = (name) => {
-    setFiles((prev) => prev.filter((e) => !e.path.startsWith(`${name}/`)));
-    dropStaleKey();
-  };
-
-  useEffect(() => {
-    return () => {
-      if (clearTimerRef.current) {
-        clearTimeout(clearTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Handle the file upload process
-  const handleUpload = async () => {
-    if (files.length === 0) {
-      setMessage("Please select files first.");
+  const handleSend = async () => {
+    if (busy || sent) return;
+    if (isText && !text.trim()) {
+      setError(UPLOAD.errors.textEmpty);
       return;
     }
+    if (isText && textTooBig(text)) {
+      setError(UPLOAD.errors.textTooBig);
+      return;
+    }
+    if (!isText && files.length === 0) return;
 
     setUploading(true);
-    setUploadProgress(0);
-
+    setProgress(START);
+    setError("");
     try {
-      const formData = new FormData();
-      // The filename carries the relative path so the server can rebuild folders.
-      files.forEach(({ file, path }) => {
-        formData.append("files", file, path);
-      });
-
-      // API call to the backend
-      const res = await axios.post(API_URL, formData, {
-        onUploadProgress: (progressEvent) => {
-          const percentCompleted = Math.round(
-            (progressEvent.loaded * 100) / progressEvent.total,
-          );
-          setUploadProgress(percentCompleted);
-        },
-      });
-
-      if (res.status === 200) {
-        const { downloadKey, metas, zipped } = res.data;
-        setDownloadKey(downloadKey);
-
-        let serverCreatedAt = null;
-        if (metas && metas.length > 0) {
-          serverCreatedAt = metas[0].createdAt;
-          setCreatedAt(serverCreatedAt);
-        }
-
-        setIsExpired(false);
-        setMessage(zipped ? UPLOAD.zippedMessage : UPLOAD.successMessage);
-
-        // Save session
-        sessionStorage.setItem(
-          "lastUpload",
-          JSON.stringify({
-            downloadKey,
-            createdAt: serverCreatedAt,
-          }),
-        );
-
-        // Update URL
-        window.history.pushState(null, "", `/?key=${downloadKey}`);
-
-        // Clear inputs
-        setFiles([]);
-        setPreviewUrls({});
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
-        }
-        if (folderInputRef.current) {
-          folderInputRef.current.value = "";
-        }
-      }
+      const session = await send(isText ? { text } : { entries: files }, setProgress);
+      remember("sent", session);
+      setSent(session);
+      setExpired(false);
+      if (isText) setText("");
+      else setFiles([]);
     } catch (err) {
-      console.error("Upload failed:", err);
-      setMessage("Upload failed. Please try again.");
+      const reason = reasonFor(err);
+      console.error("Upload failed:", reason);
+      setError(UPLOAD.errors[reason] ?? UPLOAD.errors.server);
     } finally {
       setUploading(false);
     }
   };
 
-  // Copy the download key to the clipboard
-  const handleCopyToClipboard = () => {
-    const tempInput = document.createElement("input");
-    tempInput.value = downloadKey;
-    document.body.appendChild(tempInput);
-    tempInput.select();
-    document.execCommand("copy");
-    document.body.removeChild(tempInput);
-    setMessage("Key copied to clipboard!");
+  const handleAgain = () => {
+    forget("sent");
+    setSent(null);
+    setExpired(false);
+    setError("");
   };
 
-  const handleClearSession = () => {
-    if (!downloadKey) {
-      setMessage("");
-      setCreatedAt(null);
-      setIsExpired(false);
-      sessionStorage.removeItem("lastUpload");
-      window.history.replaceState({}, document.title, "/");
-      return;
-    }
+  const handleExpire = useCallback(() => setExpired(true), []);
 
-    setIsResetAnimating(true);
-    setDownloadKey(null);
-    setCreatedAt(null);
-    setIsExpired(false);
+  // Page-wide listeners, re-bound every render so they always see current state.
+  // They stay on while Receive is open: a file dropped there must not open in the browser.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!active || e.key !== "Enter" || e.repeat || e.isComposing || isText) return;
+      // Enter on a control belongs to that control.
+      if (e.target.closest?.("a, button, input, textarea, select, [role=tab]")) return;
+      handleSend();
+    };
+    const onDragOver = (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // without this, a drop outside the card would open the file
+      setDragging(active && !sent && !busy);
+    };
+    const onDragLeave = (e) => {
+      if (!e.relatedTarget) setDragging(false);
+    };
+    const onDrop = (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      if (active && !sent && !busy) handleDrop(e);
+    };
 
-    clearTimerRef.current = setTimeout(() => {
-      sessionStorage.removeItem("lastUpload");
-      window.history.replaceState({}, document.title, "/");
-      setMessage("");
-      setIsResetAnimating(false);
-      clearTimerRef.current = null;
-    }, REVERSE_ANIMATION_MS);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  });
+
+  // Receive's card takes this one's height, also where large text makes it taller.
+  useEffect(() => {
+    if (sent) return;
+    const stage = folioRef.current.closest(".stage");
+    const watch = new ResizeObserver(([{ target }]) =>
+      stage.style.setProperty("--folio", `${target.offsetHeight}px`),
+    );
+    watch.observe(folioRef.current);
+    return () => {
+      watch.disconnect();
+      stage.style.removeProperty("--folio");
+    };
+  }, [sent]);
+
+  // The controls that had focus are gone after a send or a restart: move on to the new heading.
+  useEffect(() => {
+    if (wasSent.current === sent) return;
+    wasSent.current = sent;
+    if (active) headRef.current?.focus();
+  }, [sent, active]);
+
+  // First file in: Enter should send. Last file out: back to the pick button.
+  // Also when a drop closed the text panel under the cursor.
+  useEffect(() => {
+    const has = files.length > 0;
+    const lost = document.activeElement?.closest("[inert]");
+    if (has === hadFiles.current && !lost) return;
+    hadFiles.current = has;
+    if (!sent && active) (has ? sendRef : pickRef).current?.focus({ preventScroll: true });
+  }, [files, sent, active]);
+
+  const handleTextKey = (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey) return;
+    // keyCode 229: Safari ends the composition before its Enter keydown arrives.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    // On-screen keyboards have no Shift+Enter, so there Enter is the new line.
+    if (touch && !e.metaKey && !e.ctrlKey) return;
+    e.preventDefault();
+    if (!e.repeat) handleSend();
   };
 
-  const openFilePicker = (e) => {
-    // A click on the zone itself opens the file picker; its buttons do their own thing.
-    if (!e.target.closest("button")) fileInputRef.current?.click();
-  };
+  const sendButton = (forText) => (
+    <button
+      ref={forText ? undefined : sendRef}
+      type="button"
+      className="btn btn--block"
+      onClick={handleSend}
+      aria-disabled={busy || (forText && !text.trim())}
+      aria-busy={uploading && forText === isText}
+    >
+      {uploading && forText === isText ? (
+        <Progress progress={progress} stages={UPLOAD.stages} />
+      ) : forText ? (
+        UPLOAD.sendText
+      ) : (
+        UPLOAD.sendFiles(files.length)
+      )}
+    </button>
+  );
 
   return (
-    <div>
-      <div
-        className="stage"
-        style={{ "--reverse-ms": `${REVERSE_ANIMATION_MS}ms` }}
-      >
-        <div className="pair">
-          {/* Main Upload Card */}
-          <div className="panel">
-            {/* Title */}
-            <div className="panel__head">
-              <h1 className="panel__title">{UPLOAD.title}</h1>
-              <p className="panel__sub">{UPLOAD.sub}</p>
-            </div>
-
-            {/* File upload area */}
-            <div
-              className="dropzone"
-              data-has-files={files.length > 0 ? "" : undefined}
-              data-drag={dragging ? "true" : undefined}
-              onClick={openFilePicker}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-            >
-              <input
-                type="file"
-                id="fileUpload"
-                multiple
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                accept={FILE_ACCEPT}
-              />
-              {folderPicker && (
-                <input
-                  type="file"
-                  id="folderUpload"
-                  multiple
-                  webkitdirectory=""
-                  ref={folderInputRef}
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              )}
-              <UploadCloud
-                className="dropzone__icon"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <p className="dropzone__hint" aria-live="polite">
-                <strong>
-                  {scanning ? (
-                    UPLOAD.reading
-                  ) : (
-                    <>
-                      <span className="sm:hidden">{UPLOAD.pick.mobile}</span>
-                      <span className="hidden sm:inline">
-                        {UPLOAD.pick.desktop}
-                      </span>
-                    </>
-                  )}
-                </strong>
-              </p>
-              <div className="dropzone__actions">
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <FileText className="h-4 w-4" aria-hidden="true" />
-                  {UPLOAD.chooseFiles}
-                </button>
-                {folderPicker && (
-                  <button
-                    type="button"
-                    className="btn btn--ghost"
-                    onClick={() => folderInputRef.current?.click()}
-                  >
-                    <Folder className="h-4 w-4" aria-hidden="true" />
-                    {UPLOAD.chooseFolder}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* File preview and upload button */}
-            {files.length > 0 && (
-              <div className="staged">
-                <p className="staged__summary num">
-                  <span>
-                    {files.length} file{files.length > 1 ? "s" : ""}
-                  </span>
-                  <span>
-                    {formatBytes(totalSize)} of{" "}
-                    {formatBytes(LIMITS.maxBytes).replace(".0", "")}
-                  </span>
-                </p>
-                <div className="rows">
-                  {rows.map((row) =>
-                    row.kind === "folder" ? (
-                      <div key={row.key} className="row">
-                        <div className="row__main">
-                          <Folder
-                            className="row__icon"
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          <div className="row__text">
-                            <span className="row__name" title={row.name}>
-                              {row.name}/
-                            </span>
-                            <span className="row__meta num">
-                              {row.count} file{row.count > 1 ? "s" : ""} ·{" "}
-                              {formatBytes(row.size)}
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => handleRemoveFolder(row.name)}
-                          className="icon-btn"
-                          title="Remove folder"
-                          aria-label={`Remove folder ${row.name}`}
-                        >
-                          <X className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div key={row.key} className="row">
-                        <div className="row__main">
-                          {previewUrls[row.index] ? (
-                            <img
-                              src={previewUrls[row.index]}
-                              alt="preview"
-                              className="row__thumb"
-                            />
-                          ) : (
-                            <FileText
-                              className="row__icon"
-                              strokeWidth={1.5}
-                              aria-hidden="true"
-                            />
-                          )}
-                          <div className="row__text">
-                            <span className="row__name" title={row.entry.path}>
-                              {row.entry.file.name}
-                            </span>
-                            <span className="row__meta num">
-                              {formatBytes(row.entry.file.size)}
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => handleRemoveFile(row.index)}
-                          className="icon-btn"
-                          title="Remove file"
-                          aria-label={`Remove ${row.entry.file.name}`}
-                        >
-                          <X className="h-5 w-5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    ),
-                  )}
-                </div>
-                <button
-                  onClick={handleUpload}
-                  disabled={uploading || scanning || downloadKey}
-                  aria-busy={uploading}
-                  className="btn btn--block"
-                  aria-label={
-                    uploading
-                      ? "Uploading in progress"
-                      : `Upload ${files.length} selected files`
-                  }
-                >
-                  {uploading ? (
-                    <>
-                      <span className="num">{`Uploading... ${uploadProgress}%`}</span>
-                      <span
-                        className="btn__fill"
-                        style={{ width: `${uploadProgress}%` }}
-                      />
-                    </>
-                  ) : (
-                    `Upload ${files.length} File${files.length > 1 ? "s" : ""}`
-                  )}
-                </button>
-              </div>
-            )}
-
-            {message && (
-              <div className="flex flex-col items-center gap-1">
-                <p
-                  role="status"
-                  className="status"
-                  data-tone={downloadKey ? "ok" : "error"}
-                >
-                  {message}
-                </p>
-
-                {/* Contextual Clear Button */}
-                <button
-                  onClick={handleClearSession}
-                  disabled={isResetAnimating}
-                  className="link"
-                  aria-label="Clear session"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Clear</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Success panel: opens and closes in REVERSE_ANIMATION_MS */}
-          <div
-            className="reveal"
-            data-open={downloadKey ? "true" : "false"}
-            aria-hidden={downloadKey ? undefined : true}
-            inert={!downloadKey}
-          >
-            <div className="reveal__inner">
-              <div className={`panel ${isExpired ? "is-expired" : ""}`}>
-                <div className="live">
-                  <CountdownTimer
-                    createdAt={createdAt}
-                    onExpire={() => setIsExpired(true)}
-                    label="Deleting in"
-                  />
-
-                  <p className="live__label">{UPLOAD.scanLabel}</p>
-                  <div className="qr">
-                    <img
-                      src={`https://airqr.vercel.app/api/qr?data=${encodeURIComponent(`${window.location.origin}/?key=${downloadKey}`)}&color=%23000000&margin=2`}
-                      alt={`QR code to download files with key ${downloadKey}`}
-                    />
-                  </div>
-
-                  <p className="live__heading">{UPLOAD.keyLabel}</p>
-                  <div className="key">
-                    <span className="key__value num">{downloadKey}</span>
-                    <button
-                      onClick={handleCopyToClipboard}
-                      className="btn btn--icon"
-                      title="Copy key to clipboard"
-                      aria-label="Copy download key to clipboard"
-                    >
-                      <Copy className="h-5 w-5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <p className="live__foot">{UPLOAD.retention}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <p className="caption">{UPLOAD.caption}</p>
-        <HomeScreenHint />
+    <section className="pane" inert={!active}>
+      <div className="head">
+        <h1 ref={headRef} tabIndex={-1}>
+          {!sent ? UPLOAD.title : expired ? KEY.titleExpired : KEY.title}
+        </h1>
+        <p>
+          {!sent
+            ? UPLOAD.sub
+            : expired
+              ? KEY.subExpired
+              : KEY.sub(window.location.host)}
+        </p>
       </div>
 
-      <SEOSection />
-    </div>
+      {sent && !expired && (
+        <KeyCard sent={sent} onExpire={handleExpire} onAgain={handleAgain} />
+      )}
+      {sent && expired && (
+        <div className="card">
+          <TimeUp />
+          <button type="button" className="btn btn--block" onClick={handleAgain}>
+            {KEY.again}
+          </button>
+        </div>
+      )}
+
+      {!sent && (
+        <div
+          ref={folioRef}
+          className="folio"
+          style={{ "--n": MODES.length, "--i": MODES.indexOf(mode) }}
+        >
+          <ModeTabs modes={MODES} mode={mode} onChange={changeMode} disabled={uploading} />
+          <div
+            id="send-panel"
+            role="tabpanel"
+            aria-labelledby={`tab-${mode}`}
+            className="card card--send"
+          >
+            {/* Both inputs stay in the page, so a pick can never reach the wrong one. */}
+            <input
+              ref={inputRefs.files}
+              type="file"
+              id="fileUpload"
+              multiple
+              accept={FILE_ACCEPT}
+              onChange={handlePicked}
+              hidden
+            />
+            {MODES.includes("folder") && (
+              <input
+                ref={inputRefs.folder}
+                type="file"
+                id="folderUpload"
+                multiple
+                webkitdirectory=""
+                onChange={handlePicked}
+                hidden
+              />
+            )}
+
+            {/* All panels stay mounted and share one height; only the open one can be reached. */}
+            <div className="panels">
+              {files.length === 0 ? (
+                MODES.filter((name) => name !== "text").map((name) => (
+                  <div key={name} className="panel" inert={mode !== name}>
+                    {/* The whole zone is a bigger target for the button inside it, and does the same thing. */}
+                    <div
+                      className="zone"
+                      data-drag={dragging && mode === name ? "" : undefined}
+                      onClick={() => !busy && inputRefs[name].current.click()}
+                    >
+                      {name === "folder" ? <FolderArt /> : <FilesArt />}
+                      <p className="zone__title">
+                        {scanning
+                          ? UPLOAD.reading
+                          : touch
+                            ? UPLOAD.pick[name].titleTouch
+                            : UPLOAD.pick[name].title}
+                      </p>
+                      <button
+                        ref={mode === name ? pickRef : undefined}
+                        type="button"
+                        className="btn"
+                        aria-describedby={`pickHint-${name}`}
+                        disabled={busy}
+                      >
+                        {UPLOAD.pick[name].button}
+                      </button>
+                      <p id={`pickHint-${name}`} className="zone__hint">
+                        {touch ? UPLOAD.pick[name].hintTouch : UPLOAD.pick[name].hint}
+                      </p>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                // One list for Files and Folder: what stays the same stays where it is.
+                <div key="staged" className="panel" inert={isText}>
+                  <div className="staged">
+                    <h2 className="label">{UPLOAD.stagedLabel}</h2>
+                    <button
+                      type="button"
+                      className="btn btn--soft btn--sm"
+                      disabled={busy}
+                      aria-describedby={mode === "folder" ? "pickHint" : undefined}
+                      onClick={() => inputRefs[picker].current.click()}
+                    >
+                      {UPLOAD.pick[picker].more}
+                    </button>
+                  </div>
+                  <div className="fold" data-open={mode === "folder" ? "" : undefined}>
+                    <p id="pickHint" className="hintline">
+                      {touch ? UPLOAD.pick.folder.hintTouch : UPLOAD.pick.folder.hint}
+                    </p>
+                  </div>
+                  <ul className="rows">
+                    {rows.map((row) => {
+                      const folder = row.kind === "folder";
+                      const name = folder ? row.name : row.entry.file.name;
+                      return (
+                        <FileRow
+                          key={row.key}
+                          name={name}
+                          folder={folder}
+                          file={row.entry?.file}
+                          size={folder ? row.size : row.entry.file.size}
+                          detail={folder && UPLOAD.fileCount(row.count)}
+                        >
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={uploading}
+                            onClick={(e) => handleRemove(row, e)}
+                            aria-label={(folder ? UPLOAD.removeFolder : UPLOAD.removeFile)(name)}
+                          >
+                            <X size={20} aria-hidden="true" />
+                          </button>
+                        </FileRow>
+                      );
+                    })}
+                  </ul>
+                  <p className="split num">
+                    <span>{UPLOAD.fileCount(files.length)}</span>
+                    <span>
+                      {UPLOAD.sizeOf(
+                        formatBytes(totalBytes(files)),
+                        formatBytes(LIMITS.maxBytes),
+                      )}
+                    </span>
+                  </p>
+                  {sendButton(false)}
+                </div>
+              )}
+
+              <div key="text" className="panel" inert={!isText}>
+                <label htmlFor="sendText" className="label">
+                  {UPLOAD.textLabel}
+                </label>
+                <textarea
+                  id="sendText"
+                  name="text"
+                  className="textbox"
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    setError("");
+                  }}
+                  onKeyDown={handleTextKey}
+                  readOnly={uploading}
+                  placeholder={UPLOAD.textPlaceholder}
+                  aria-describedby={touch ? undefined : "textKeys"}
+                  enterKeyHint={touch ? "enter" : "send"}
+                  autoComplete="off"
+                  dir="auto"
+                />
+                <p className="split">
+                  <span className="num">{UPLOAD.textCount(text.length)}</span>
+                  {!touch && <span id="textKeys">{UPLOAD.textKeys}</span>}
+                </p>
+                {sendButton(true)}
+              </div>
+            </div>
+
+            <p role="status" className="note" data-tone="error">
+              {error}
+            </p>
+
+            {dragging && (isText || files.length > 0) && (
+              <div className="veil">
+                <FilesArt />
+                {UPLOAD.dropVeil}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <HomeScreenHint />
+    </section>
   );
 };
 

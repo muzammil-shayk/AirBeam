@@ -1,300 +1,425 @@
-import React, { useState, useEffect, useCallback } from "react";
-import {
-  Download as DownloadIcon,
-  X,
-  FileText,
-  DownloadCloud,
-} from "lucide-react";
-import axios from "axios";
-import JSZip from "jszip";
-import CountdownTimer from "../components/CountdownTimer.jsx";
-import SEOSection from "../components/SEOSection.jsx";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Download as DownloadIcon, LockKeyhole } from "lucide-react";
+import CopyButton from "../components/CopyButton.jsx";
+import CountdownTimer, { TimeUp } from "../components/CountdownTimer.jsx";
+import FileRow from "../components/FileRow.jsx";
 import HomeScreenHint from "../components/HomeScreenHint.jsx";
-import { DOWNLOAD } from "../content.js";
+import KeyTiles from "../components/KeyTiles.jsx";
+import Progress from "../components/Progress.jsx";
+import { DOWNLOAD, LIMITS, UPLOAD } from "../content.js";
+import { fetchItem, lookUp, reasonFor } from "../lib/api.js";
+import { buildFragment, formatCode, isValidCode, normalizeCode, parseFragment } from "../lib/e2e.js";
+import { extension, formatBytes, plainName } from "../lib/files.js";
+import { secretFor } from "../lib/keys.js";
+import { saveBlob } from "../lib/saveBlob.js";
+import { forget, remember } from "../lib/session.js";
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "https://airbeam-backend.onrender.com";
+const OPENING = { stage: "opening", percent: 0 };
+// After these, the same link can still work on a second try.
+const PASSING = ["network", "server", "device"];
 
-const Download = ({ initialDownloadKey }) => {
-  const [keyInput, setKeyInput] = useState(initialDownloadKey || "");
-  const [message, setMessage] = useState("");
-  const [fetching, setFetching] = useState(false);
-  const [files, setFiles] = useState([]);
-  const [zippingAll, setZippingAll] = useState(false);
-  const [zipProgress, setZipProgress] = useState(0);
-  const [isExpired, setIsExpired] = useState(false);
+const cleanCode = (typed) =>
+  normalizeCode(typed).replace(/[^0-9A-Z]/g, "").slice(0, LIMITS.keyLength);
 
-  const handleFetchFiles = useCallback(async (key) => {
-    if (!key) {
-      setMessage("Please enter a download key.");
-      return;
-    }
+const save = ({ blob, name }) => saveBlob(blob, plainName(name));
 
-    setFetching(true);
-    setMessage("");
-    setFiles([]);
+const TextView = ({ item }) => {
+  const tooBig = item.size > LIMITS.maxTextPreview;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const boxRef = useRef(null);
 
-    try {
-      const res = await axios.get(`${API_URL}/api/download/info/${key}`);
-      const fetchedFiles = res.data.files;
-      setFiles(fetchedFiles);
-      setIsExpired(false);
-      if (fetchedFiles.length > 0) {
-        setMessage("");
-      } else {
-        setMessage("No files found for this key.");
-      }
-    } catch (err) {
-      console.error(err);
-      if (err.response && err.response.status === 404) {
-        setMessage("Files not found or key is invalid.");
-      } else {
-        setMessage("Server error while fetching files.");
-      }
-    } finally {
-      setFetching(false);
-    }
-  }, []);
-
-  // Automatically fetch if a key was provided via URL
-  useEffect(() => {
-    if (initialDownloadKey) {
-      handleFetchFiles(initialDownloadKey);
-    }
-  }, [initialDownloadKey, handleFetchFiles]);
-
-  const resetState = () => {
-    setKeyInput("");
-    setMessage("");
-    setFetching(false);
-    setFiles([]);
-    window.history.replaceState({}, document.title, window.location.pathname);
+  const handleCopyResult = (blocked) => {
+    setCopyFailed(blocked);
+    if (blocked) window.getSelection().selectAllChildren(boxRef.current);
   };
-
-  const handleDownloadFile = (gridFsId) => {
-    const downloadUrl = `${API_URL}/api/download/file/${gridFsId}`;
-    window.open(downloadUrl, "_blank");
-  };
-
-  const handleDownloadAll = async () => {
-    if (files.length === 0) return;
-
-    setZippingAll(true);
-    setZipProgress(0);
-    setMessage("Preparing your ZIP...");
-
-    try {
-      const zip = new JSZip();
-
-      const downloadPromises = files.map(async (file, index) => {
-        const response = await axios.get(
-          `${API_URL}/api/download/file/${file.gridFsId}`,
-          {
-            responseType: "arraybuffer", // Important for downloading as blob
-          },
-        );
-        zip.file(file.originalName, response.data);
-        setZipProgress(Math.round(((index + 1) / files.length) * 100));
-      });
-
-      await Promise.all(downloadPromises);
-
-      setMessage("Zipping files...");
-      const content = await zip.generateAsync({ type: "blob" });
-
-      // Using a simple download trick if file-saver isn't explicitly there
-      const url = URL.createObjectURL(content);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `AirBeam_Zip_${keyInput}.zip`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      setMessage("ZIP downloaded successfully!");
-    } catch (err) {
-      console.error("Download all failed:", err);
-      setMessage("Failed to download all files. Please try individual files.");
-    } finally {
-      setZippingAll(false);
-    }
-  };
-
-  const ready = files.length > 0;
 
   return (
-    <div>
-      <div className="stage">
-        <div className="panel">
-          {/* Title */}
-          <div className="panel__head">
-            <h1 className="panel__title">
-              {ready ? DOWNLOAD.titleReady : DOWNLOAD.titleIdle}
-            </h1>
-            <p className="panel__sub">
-              {isExpired
-                ? DOWNLOAD.subExpired
-                : ready
-                  ? DOWNLOAD.subReady
-                  : DOWNLOAD.subIdle}
-            </p>
-          </div>
+    <>
+      {tooBig ? (
+        <p className="textbox textbox--empty">{DOWNLOAD.textTooBig}</p>
+      ) : (
+        <pre
+          ref={boxRef}
+          className="textbox textbox--read"
+          role="region"
+          aria-label={DOWNLOAD.textLabel}
+          tabIndex={0}
+          dir="auto"
+        >
+          {item.text}
+        </pre>
+      )}
+      <div className="actions">
+        {!tooBig && (
+          <CopyButton value={item.text} label={DOWNLOAD.copyText} onFail={handleCopyResult} />
+        )}
+        <button
+          type="button"
+          className={tooBig ? "btn" : "btn btn--soft"}
+          onClick={() => save(item)}
+        >
+          <DownloadIcon size={20} aria-hidden="true" />
+          {DOWNLOAD.saveText}
+        </button>
+      </div>
+      <p role="status" className="note" data-tone="error">
+        {copyFailed ? DOWNLOAD.copyFailed : ""}
+      </p>
+    </>
+  );
+};
 
-          {/* Input area - Hide if files are already fetched to act as a "ZIP preview" view */}
-          {!ready ? (
-            <div className="keybox">
-              <label htmlFor="downloadKey" className="keybox__label">
-                {DOWNLOAD.inputLabel}
-              </label>
-              <input
-                id="downloadKey"
-                type="text"
-                className="field"
-                value={keyInput}
-                onChange={(e) => {
-                  const val = e.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "");
-                  setKeyInput(val);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && keyInput && !fetching) {
-                    handleFetchFiles(keyInput);
-                  }
-                }}
-                placeholder="e.g., F1A2B3C4"
-                maxLength={8}
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-              />
-            </div>
-          ) : (
-            <div
-              className={`flex flex-col gap-4 transition-opacity duration-500 ${isExpired ? "opacity-50 grayscale pointer-events-none" : "opacity-100"}`}
-            >
-              <CountdownTimer
-                createdAt={files[0]?.createdAt}
-                onExpire={() => setIsExpired(true)}
-                label="Deleting in"
-              />
-              <div className="key key--solo">
-                <span className="key__value num">{keyInput}</span>
-              </div>
+const FileView = ({ item, savedBefore }) => {
+  const [saved, setSaved] = useState(savedBefore);
+  const name = plainName(item.name);
 
-              {files.length > 1 && (
-                <button
-                  onClick={handleDownloadAll}
-                  disabled={zippingAll || isExpired}
-                  aria-busy={zippingAll}
-                  className="btn btn--block"
-                  aria-label={
-                    zippingAll
-                      ? "Preparing your ZIP archive"
-                      : "Download all files as a single ZIP archive"
-                  }
-                >
-                  <DownloadIcon className="h-5 w-5" aria-hidden="true" />
-                  <span className="num">
-                    {zippingAll
-                      ? `Downloading ZIP... ${zipProgress}%`
-                      : "Download All as ZIP"}
-                  </span>
-                  {zippingAll && (
-                    <span
-                      className="btn__fill"
-                      style={{ width: `${zipProgress}%` }}
-                    />
-                  )}
-                </button>
-              )}
-            </div>
-          )}
+  return (
+    <>
+      <ul>
+        <FileRow
+          name={name}
+          size={item.size}
+          detail={DOWNLOAD.typeOf(extension(name), item.type)}
+        />
+      </ul>
+      <button
+        type="button"
+        className="btn btn--block"
+        onClick={() => {
+          save(item);
+          setSaved(true);
+        }}
+      >
+        <DownloadIcon size={20} aria-hidden="true" />
+        {saved ? DOWNLOAD.saveAgain : DOWNLOAD.save}
+      </button>
+    </>
+  );
+};
 
-          {/* File List */}
-          {ready && (
-            <div
-              className={`rows transition-opacity duration-500 ${isExpired ? "opacity-30 pointer-events-none" : "opacity-100"}`}
-            >
-              {files.map((file, idx) => (
-                <div key={idx} className="row">
-                  <div className="row__main">
-                    <FileText
-                      className="row__icon"
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                    <div className="row__text">
-                      <span className="row__name" title={file.originalName}>
-                        {file.originalName}
-                      </span>
-                      <span className="row__meta num">
-                        {(file.size / 1024 / 1024).toFixed(2)} MB
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => handleDownloadFile(file.gridFsId)}
-                    disabled={isExpired}
-                    className="btn btn--sm"
-                    title="Download File"
-                    aria-label={`Download ${file.originalName}`}
-                  >
-                    <DownloadCloud className="h-4 w-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">Save</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+// link: { secret, code, createdAt } from a link or from before a refresh, { problem } for a link that cannot work, or null.
+const Download = ({ active, link }) => {
+  const [code, setCode] = useState("");
+  // { secret, code, file, item, ... }. file is what the server knows, item what this browser unlocked.
+  const [transfer, setTransfer] = useState(null);
+  const [progress, setProgress] = useState(link?.secret ? OPENING : null);
+  const [expired, setExpired] = useState(false);
+  const [problem, setProblem] = useState(link?.problem ?? null); // about a link: in the heading
+  const [error, setError] = useState(""); // about what was just done: under the control
+  const headRef = useRef(null);
+  const inputRef = useRef(null);
+  const job = useRef(null);
 
-          {/* Action buttons */}
-          <div className="flex items-center justify-between">
-            <button
-              onClick={resetState}
-              className="link"
-              disabled={!keyInput && !message && !fetching && files.length === 0}
-              aria-label="Clear input and reset page"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-              <span>Clear</span>
-            </button>
+  const item = transfer?.item;
+  const size = transfer?.file?.size;
+  // A big one waits for a tap. A small one is here at once, so it goes straight to the result.
+  const asks = size > LIMITS.autoDownload;
+  const busy = progress !== null;
 
-            {files.length === 0 && (
-              <button
-                onClick={() => handleFetchFiles(keyInput)}
-                disabled={fetching || !keyInput}
-                aria-busy={fetching}
-                className="btn"
-                aria-label={
-                  fetching
-                    ? "Searching for files"
-                    : "Find files associated with this key"
-                }
-              >
-                <DownloadIcon className="h-5 w-5" aria-hidden="true" />
-                <span>{fetching ? "Searching..." : "Find Files"}</span>
-              </button>
-            )}
-          </div>
+  const begin = () => {
+    job.current?.abort();
+    job.current = new AbortController();
+    return job.current.signal;
+  };
 
-          {message && (
-            <p
-              role="status"
-              className="status"
-              data-tone={fetching ? "ok" : "error"}
-            >
-              {message}
-            </p>
-          )}
+  const reset = (next = {}) => {
+    setTransfer(next.transfer ?? null);
+    setProgress(next.progress ?? null);
+    setProblem(next.problem ?? null);
+    setExpired(false);
+    setError("");
+  };
+
+  const load = async (found, signal) => {
+    const report = (next) => !signal.aborted && setProgress(next);
+    const loaded = await fetchItem(found.secret, found.file, report, signal);
+    if (signal.aborted) return;
+    const saved = found.file.size > LIMITS.autoDownload && loaded.kind !== "text";
+    if (saved) save(loaded); // the tap on Download asked for it
+    const late = Date.now() >= new Date(found.file.createdAt).getTime() + LIMITS.lifetimeMs;
+    setTransfer({ ...found, item: loaded, saved, late });
+    setProgress(null);
+    headRef.current?.focus();
+  };
+
+  const failed = (err) => {
+    const reason = reasonFor(err);
+    console.error("Receiving failed:", reason);
+    if (!PASSING.includes(reason)) forget("received");
+    setProgress(null);
+    return reason;
+  };
+
+  // secret, or a typed code to make it from. createdAt: from before a refresh, so that a refresh
+  // while the server is away does not give the kept secret another five minutes.
+  const open = async ({ secret: known, code: from, typed = false, createdAt: since }) => {
+    const signal = begin();
+    reset({ progress: OPENING, transfer: { secret: known, code: from, typed, createdAt: since } });
+    try {
+      const secret = known ?? (await secretFor(from));
+      const keep = (createdAt) =>
+        remember("received", { fragment: buildFragment(secret), code: from, createdAt });
+      if (signal.aborted) return;
+      keep(since ?? Date.now());
+      const file = await lookUp(secret, signal);
+      if (signal.aborted) return;
+      keep(file.createdAt);
+      const found = { secret, code: from, typed, file };
+      setTransfer(found);
+      if (file.size <= LIMITS.autoDownload) return await load(found, signal);
+      setProgress(null);
+      headRef.current?.focus();
+    } catch (err) {
+      if (signal.aborted) return;
+      const reason = failed(err);
+      if (typed) {
+        setTransfer(null);
+        setError(DOWNLOAD.problems[reason].join(" "));
+        return;
+      }
+      setProblem(reason);
+      setTransfer(PASSING.includes(reason) ? { secret: known, code: from, createdAt: since } : null);
+      headRef.current?.focus();
+    }
+  };
+
+  const handleDownload = async () => {
+    if (busy) return;
+    const signal = begin();
+    setError("");
+    setProgress({ stage: "downloading", percent: 0 });
+    try {
+      await load(transfer, signal);
+    } catch (err) {
+      if (!signal.aborted) setError(DOWNLOAD.problems[failed(err)].join(" "));
+    }
+  };
+
+  const handleCancel = () => {
+    job.current.abort();
+    setProgress(null);
+  };
+
+  useEffect(() => {
+    if (link?.secret) open(link);
+    else if (link) {
+      job.current?.abort();
+      reset({ problem: link.problem });
+    }
+    return () => job.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link]);
+
+  const handleExpire = useCallback(() => {
+    forget("received");
+    setExpired(true);
+  }, []);
+
+  // What was received leaves the page's memory with the key. A download that is still running
+  // goes on, but the server's cleanup can cut it off.
+  useEffect(() => {
+    if (expired && !busy) setTransfer((now) => (now?.late ? now : null));
+  }, [expired, busy]);
+
+  const handleKeyInput = (e) => {
+    const { value, selectionStart } = e.target;
+    // A whole link pasted here works too.
+    const secret = parseFragment(value.match(/#[\w-]+/)?.[0] ?? "");
+    if (secret) {
+      setCode("");
+      open({ secret });
+      return;
+    }
+    const next = cleanCode(value);
+    const caret = formatCode(cleanCode(value.slice(0, selectionStart))).length;
+    setCode(next);
+    setError("");
+    if (isValidCode(next)) secretFor(next).catch(() => {});
+    // Cleaning rewrites the value, which would throw the caret to the end while fixing a typo.
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(caret, caret));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    if (isValidCode(code)) {
+      open({ code, typed: true });
+      return;
+    }
+    setError(code.length < LIMITS.keyLength ? DOWNLOAD.short : DOWNLOAD.badLetter);
+    inputRef.current?.focus();
+  };
+
+  const handleAgain = () => {
+    job.current?.abort();
+    forget("received");
+    setCode("");
+    reset();
+    headRef.current?.focus();
+  };
+
+  const card = item || asks;
+  const opening = busy && !card && !transfer?.typed;
+  const [title, sub] = card
+    ? item
+      ? [
+          DOWNLOAD.titles[item.kind],
+          transfer.code ? DOWNLOAD.subKey(formatCode(transfer.code)) : DOWNLOAD.subLink,
+        ]
+      : [DOWNLOAD.titleAsk, DOWNLOAD.subAsk]
+    : expired
+      ? [DOWNLOAD.titleExpired, DOWNLOAD.subExpired]
+      : problem
+        ? DOWNLOAD.problems[problem]
+        : opening
+          ? [DOWNLOAD.titleOpening, DOWNLOAD.subOpening]
+          : [DOWNLOAD.titleIdle, DOWNLOAD.subIdle];
+
+  return (
+    <section className="pane" inert={!active}>
+      <div className="head head--room">
+        <div>
+          <h1 ref={headRef} tabIndex={-1}>
+            {title}
+          </h1>
+          <p>{sub}</p>
         </div>
-
-        <HomeScreenHint />
+        {/* Keeps the room Send's heading takes, so both pages start at the same height. */}
+        <div className="head__room" aria-hidden="true">
+          <div className="h1">{UPLOAD.title}</div>
+          <p>{UPLOAD.sub}</p>
+        </div>
       </div>
 
-      <SEOSection />
-    </div>
+      {card ? (
+        <div className="card card--room">
+          {expired ? (
+            <TimeUp />
+          ) : (
+            <CountdownTimer
+              key={transfer.file.createdAt}
+              createdAt={transfer.file.createdAt}
+              onExpire={handleExpire}
+            />
+          )}
+          {!item ? (
+            <>
+              <div className="row">
+                <span className="badge" aria-hidden="true">
+                  <LockKeyhole size={22} />
+                </span>
+                <span className="row__text">
+                  <span className="row__name">{DOWNLOAD.lockedName}</span>
+                  <span className="row__meta">{DOWNLOAD.lockedMeta(formatBytes(size))}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn--block"
+                onClick={handleDownload}
+                aria-disabled={busy}
+                aria-busy={busy}
+              >
+                {busy ? (
+                  <Progress progress={progress} stages={DOWNLOAD.stages} />
+                ) : (
+                  <>
+                    <DownloadIcon size={20} aria-hidden="true" />
+                    {DOWNLOAD.download}
+                  </>
+                )}
+              </button>
+              <p role="status" className="note" data-tone="error">
+                {error}
+              </p>
+            </>
+          ) : item.kind === "text" ? (
+            <TextView item={item} />
+          ) : (
+            <FileView item={item} savedBefore={transfer.saved} />
+          )}
+          <button
+            type="button"
+            className="btn btn--plain"
+            onClick={busy ? handleCancel : handleAgain}
+          >
+            {busy ? DOWNLOAD.cancel : DOWNLOAD.again}
+          </button>
+        </div>
+      ) : expired ? (
+        <div className="card card--room justify-center">
+          <TimeUp />
+          <button type="button" className="btn btn--block" onClick={handleAgain}>
+            {DOWNLOAD.again}
+          </button>
+        </div>
+      ) : opening || PASSING.includes(problem) ? (
+        // A link is being opened, or could not be reached.
+        <div className="card card--room justify-center">
+          <button
+            type="button"
+            className="btn btn--block"
+            onClick={() => !busy && open(transfer)}
+            aria-disabled={busy}
+            aria-busy={busy}
+          >
+            {busy ? <Progress progress={progress} stages={DOWNLOAD.stages} /> : DOWNLOAD.retry}
+          </button>
+          <button type="button" className="btn btn--plain" onClick={handleAgain}>
+            {DOWNLOAD.again}
+          </button>
+        </div>
+      ) : (
+        <form className="card card--room" noValidate onSubmit={handleSubmit}>
+          <div className="entry">
+            <label htmlFor="downloadKey" className="label">
+              {DOWNLOAD.inputLabel}
+            </label>
+            <div
+              className="keyfield"
+              style={{ "--cells": formatCode("0".repeat(LIMITS.keyLength)).length }}
+              data-error={error ? "" : undefined}
+            >
+              <KeyTiles filled={code.length} />
+              <input
+                ref={inputRef}
+                id="downloadKey"
+                name="key"
+                type="text"
+                value={formatCode(code)}
+                onChange={handleKeyInput}
+                readOnly={busy}
+                aria-invalid={error ? true : undefined}
+                aria-describedby="keyHint keyError"
+                autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+              />
+            </div>
+            <div className="says">
+              <p id="keyHint" className="hintline">
+                {DOWNLOAD.inputHint}
+              </p>
+              <p id="keyError" role="status" className="note" data-tone="error">
+                {error}
+              </p>
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="btn btn--block"
+            aria-disabled={busy || !code}
+            aria-busy={busy}
+          >
+            {busy ? <Progress progress={progress} stages={DOWNLOAD.stages} /> : DOWNLOAD.open}
+          </button>
+        </form>
+      )}
+
+      <HomeScreenHint />
+    </section>
   );
 };
 

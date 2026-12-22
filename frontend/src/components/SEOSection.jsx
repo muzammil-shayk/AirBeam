@@ -1,42 +1,51 @@
 import React from "react";
-import { Zap, Shield, Cloud, Smartphone, Lock, Globe } from "lucide-react";
-import { WHY, FEATURES } from "../content.js";
+import KeyTiles from "./KeyTiles.jsx";
+import { FolderArt } from "./Art.jsx";
+import { FEATURES, HOW } from "../content.js";
 
-// One icon per feature, in the same order as FEATURES.
-const ICONS = [
-  <Zap key="zap" className="h-6 w-6" aria-hidden="true" />,
-  <Shield key="shield" className="h-6 w-6" aria-hidden="true" />,
-  <Cloud key="cloud" className="h-6 w-6" aria-hidden="true" />,
-  <Smartphone key="phone" className="h-6 w-6" aria-hidden="true" />,
-  <Lock key="lock" className="h-6 w-6" aria-hidden="true" />,
-  <Globe key="globe" className="h-6 w-6" aria-hidden="true" />,
+// Each step is drawn with the real parts of the tool: the folder, the key tiles, the time bar.
+const DRAWINGS = [
+  <FolderArt key="put" />,
+  <KeyTiles key="key" value={HOW.sampleKey} />,
+  <div key="time" className="time">
+    <span className="time__fill" style={{ transform: "scaleX(0.38)" }} />
+    <span className="time__digits">1:54</span>
+  </div>,
 ];
 
-/**
- * SEOSection - keyword-rich feature list for users and search indexers.
- * Copy lives in content.js.
- */
-const SEOSection = () => {
-  return (
-    <section className="why" aria-labelledby="why-title">
-      <div className="why__head">
-        <h2 id="why-title" className="why__title">
-          {WHY.title}
-        </h2>
-        <p className="why__intro">{WHY.intro}</p>
-      </div>
-
-      <ul className="why__grid">
-        {FEATURES.map((feature, idx) => (
-          <li key={feature.title} className="why__card">
-            <div className="why__chip">{ICONS[idx]}</div>
-            <h3>{feature.title}</h3>
-            <p>{feature.description}</p>
+const SEOSection = () => (
+  <div className="about">
+    <section aria-labelledby="how-title" className="sheet">
+      <h2 id="how-title" className="about__title">
+        {HOW.title}
+      </h2>
+      <ol className="steps">
+        {HOW.steps.map((step, i) => (
+          <li key={step.title}>
+            <div className="steps__art" aria-hidden="true">
+              {DRAWINGS[i]}
+            </div>
+            <h3>{step.title}</h3>
+            <p>{step.text}</p>
           </li>
         ))}
-      </ul>
+      </ol>
     </section>
-  );
-};
+
+    <section aria-labelledby="facts-title" className="facts">
+      <h2 id="facts-title" className="about__title">
+        {FEATURES.title}
+      </h2>
+      <dl className="facts__list">
+        {FEATURES.items.map(({ title, description }) => (
+          <div key={title}>
+            <dt>{title}</dt>
+            <dd>{description}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  </div>
+);
 
 export default SEOSection;

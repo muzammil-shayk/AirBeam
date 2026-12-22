@@ -9,16 +9,15 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
-    "archiver": "^8.0.0",
     "cors": "^2.8.5",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "mongodb": "^6.18.0",
     "mongoose": "^8.17.1",
-    "multer": "^2.0.2",
+    "multer": "^2.5.0",
     "node-cron": "^4.2.1"
   },
   "devDependencies": {

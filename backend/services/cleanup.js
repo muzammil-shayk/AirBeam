@@ -1,31 +1,30 @@
-import cron from "node-cron";
 import FileMeta from "../models/FileMeta.js";
+import { describeError } from "../utils/lookupId.js";
+import { FILE_TTL_MS } from "../utils/ttl.js";
 
-const cleanupOldFiles = async () => {
-  console.log("Running cleanup job for old files...");
-
-  // Calculate the time 5 minutes ago
-  const cutoffTime = new Date(Date.now() - 5 * 60 * 1000);
-
-  // Find all documents older than the cutoff time
+const deleteExpired = async () => {
+  const cutoffTime = new Date(Date.now() - FILE_TTL_MS);
   const oldFiles = await FileMeta.find({ createdAt: { $lte: cutoffTime } });
-
-  if (oldFiles.length === 0) {
-    console.log("No old files to delete.");
-    return;
-  }
-
-  console.log(`Found ${oldFiles.length} old files. Deleting...`);
 
   for (const file of oldFiles) {
     try {
       await file.deleteOne();
     } catch (error) {
-      console.error(`Failed to delete file with ID ${file._id}:`, error);
+      // The record is still there, so the next run retries.
+      console.error(`Failed to delete stored file ${file.gridFsId}:`, describeError(error, file._id));
     }
   }
+  if (oldFiles.length > 0) console.log(`Cleanup: ${oldFiles.length} expired files handled.`);
+};
 
-  console.log("Cleanup job finished.");
+let running = null;
+
+// Runs every minute. A run that takes longer is joined, not doubled.
+const cleanupOldFiles = () => {
+  running ??= deleteExpired().finally(() => {
+    running = null;
+  });
+  return running;
 };
 
 export default cleanupOldFiles;

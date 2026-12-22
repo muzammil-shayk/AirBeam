@@ -40,7 +40,8 @@ const HomeScreenHint = () => {
   const [platform] = useState(detectPlatform);
   const [hidden, setHidden] = useState(wasDismissed);
 
-  if (!platform || hidden) return null;
+  // Read again each time: both pages hold this hint, and it may have been closed on the other one.
+  if (!platform || hidden || wasDismissed()) return null;
 
   const dismiss = () => {
     setHidden(true);
@@ -63,9 +64,8 @@ const HomeScreenHint = () => {
         onClick={dismiss}
         className="icon-btn"
         aria-label={HOME_SCREEN.dismiss}
-        title={HOME_SCREEN.dismiss}
       >
-        <X className="h-4 w-4" aria-hidden="true" />
+        <X size={18} aria-hidden="true" />
       </button>
     </aside>
   );

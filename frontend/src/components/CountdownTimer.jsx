@@ -1,87 +1,56 @@
-import React, { useState, useEffect } from "react";
-import { Clock } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { COMMON, LIMITS } from "../content.js";
 
-/**
- * Seconds to countdown from (default 5 minutes = 300 seconds)
- */
-const DEFAULT_DURATION = 5 * 60;
+const LIFETIME = LIMITS.lifetimeMs / 1000;
 
-const CountdownTimer = ({ createdAt, onExpire, label = "Deleting in" }) => {
-  const [timeLeft, setTimeLeft] = useState(null);
+const secondsLeft = (createdAt) => {
+  const end = new Date(createdAt).getTime() + LIMITS.lifetimeMs;
+  return Math.min(LIFETIME, Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+};
+
+// The bar empties as the key's five minutes run out. Give it key={createdAt} when the transfer changes,
+// and a stable onExpire.
+const CountdownTimer = ({ createdAt, onExpire }) => {
+  const [left, setLeft] = useState(() => secondsLeft(createdAt));
+  const urgent = left <= 60;
 
   useEffect(() => {
-    if (!createdAt) return;
-
-    const calculateTimeLeft = () => {
-      const createdTime = new Date(createdAt).getTime();
-      const expirationTime = createdTime + DEFAULT_DURATION * 1000;
-      const now = Date.now();
-      const difference = Math.max(0, Math.floor((expirationTime - now) / 1000));
-      return difference;
-    };
-
-    // Initialize
-    const currentDifference = calculateTimeLeft();
-    setTimeLeft(currentDifference);
-
-    if (currentDifference <= 0) {
-      if (onExpire) onExpire();
-      return;
-    }
-
-    const timer = setInterval(() => {
-      const remaining = calculateTimeLeft();
-      setTimeLeft(remaining);
-
-      if (remaining <= 0) {
+    const tick = () => {
+      const now = secondsLeft(createdAt);
+      setLeft(now);
+      if (now === 0) {
         clearInterval(timer);
-        if (onExpire) onExpire();
+        onExpire();
       }
-    }, 1000);
-
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
     return () => clearInterval(timer);
   }, [createdAt, onExpire]);
 
-  // First render with a createdAt: the effect has not computed yet. Hold the layout instead of flashing "Expired".
-  if (timeLeft === null && createdAt) {
-    return (
-      <div className="timer">
-        <span className="timer__label">
-          <Clock className="h-4 w-4" aria-hidden="true" />
-          {label}
-        </span>
-        <span className="timer__digits num">-:--</span>
-      </div>
-    );
-  }
-
-  if (timeLeft === null || timeLeft <= 0) {
-    return (
-      <div className="timer" data-expired="true">
-        <span className="timer__label">
-          <Clock className="h-4 w-4" aria-hidden="true" />
-          Expired
-        </span>
-        <span className="timer__digits num">0:00</span>
-      </div>
-    );
-  }
-
-  const minutes = Math.floor(timeLeft / 60);
-  const seconds = timeLeft % 60;
-  const isUrgent = timeLeft < 60;
-
   return (
-    <div className="timer" data-urgent={isUrgent}>
-      <span className="timer__label">
-        <Clock className="h-4 w-4" aria-hidden="true" />
-        {label}
+    <div className="time" data-urgent={urgent ? "" : undefined}>
+      <span
+        className="time__fill"
+        style={{ transform: `scaleX(${left / LIFETIME})` }}
+      />
+      <span className="time__label">{COMMON.expiresIn}</span>
+      <span className="time__digits" role="timer">
+        {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
       </span>
-      <span className="timer__digits num" role="timer">
-        {minutes}:{seconds < 10 ? `0${seconds}` : seconds}
+      <span role="status" className="sr-only">
+        {urgent && left > 0 ? COMMON.lastMinute : ""}
       </span>
     </div>
   );
 };
+
+// The same bar, run out.
+export const TimeUp = () => (
+  <div className="time">
+    <span className="time__label">{COMMON.expired}</span>
+    <span className="time__digits">0:00</span>
+  </div>
+);
 
 export default CountdownTimer;

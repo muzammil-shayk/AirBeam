@@ -1,432 +1,1048 @@
 @import "tailwindcss";
+
+/* Atkinson Hyperlegible: drawn so 0/O, 1/I and 8/B cannot be mixed up, which is what a typed key needs. */
+@font-face {
+  font-family: "Hyperlegible Next";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/hyperlegible-next-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Hyperlegible Next";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/hyperlegible-next-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Keys and the countdown only: A-Z, 0-9, the colon and the dash. */
+@font-face {
+  font-family: "Hyperlegible Mono Key";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/hyperlegible-mono-key.woff2") format("woff2");
+}
+
 @theme {
-  --color-beigelight: #faf7f0;
-  --color-teal: #8b968e;
-  --color-beigedark: #d8d2c2;
-  --color-gray: #2d2d2e;
-  --color-brown: #b17457;
-  --color-darkteal: #274b5b;
+  --font-sans: "Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --font-key: "Hyperlegible Mono Key", ui-monospace, monospace;
+
+  /* The palette. Nothing else in the app holds a colour, so Tailwind's own are switched off. */
+  --color-*: initial;
+  --color-white: #ffffff; /* the card, and the paper behind the QR code */
+  --color-teal: #2a9d8f; /* the big folder and the open page tab, time left; its darker shade is the button */
+  --color-deep: #264653; /* the base of the page, the card's tab strip, text on light */
+  --color-mint: #f1faee; /* the page, headings on deep */
+  --color-aqua: #a8dadc; /* the closed page tab, key tiles, badges; text on deep */
+  --color-coral: #e76f51; /* what you are sending, and its last minute */
+
+  /* Shades of those five, each for something the plain colour cannot do. */
+  --color-ink: #10222a; /* deep, darker: normal text on teal and coral */
+  --color-soft: #466370; /* deep, lighter: secondary text on light */
+  --color-moss: #218074; /* teal, darker: carries white text (buttons, progress), borders on haze */
+  --color-haze: #dcf0f0; /* aqua, lighter: wells and resting fills on the white card */
+  --color-rust: #b5432a; /* coral, darker: error text and outlines */
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
-  html,
-  body {
-    /* Set background to beigelight to prevent white edges on overscroll */
-    background-color: var(--color-beigelight);
-    /* Prevent pull-to-refresh and elastic scrolling for app-like behavior */
+  html {
+    background-color: var(--color-mint);
     overscroll-behavior-y: none;
-    /* Remove default gray highlight on tap on mobile devices */
     -webkit-tap-highlight-color: transparent;
-    /* Allow panning but prevent double-tap to zoom */
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
+    scrollbar-color: var(--color-moss) var(--color-mint);
   }
   body {
-    color: var(--color-gray);
+    background-color: var(--color-mint);
+    color: var(--color-deep);
+    font-size: 1.0625rem;
+    line-height: 1.5;
   }
   :root {
     --nav-h: 4rem;
-    /* Pages override this from REVERSE_ANIMATION_MS in Upload.jsx. */
-    --reverse-ms: 1000ms;
+    --gap: 0.5rem; /* mint left around the big folder and the base */
+    --side: 1rem; /* from the screen's edge to a white card */
+    --pad: 1.25rem; /* from a white sheet's edge to its text */
+    --slide: 350ms cubic-bezier(0.35, 0.1, 0.15, 1); /* Send to Receive: the tab and the page as one */
+    --glide: 300ms cubic-bezier(0.35, 0.1, 0.15, 1); /* the same move, shorter: Files, Folder, Text */
+    --strip: 4rem; /* the height of those three tabs */
+    --card-h: 26rem; /* the white card under them */
+    --r-card: 1.75rem;
+    --r-in: 1.125rem;
+    --r-btn: 0.875rem;
   }
   @media (min-width: 40rem) {
     :root {
-      --nav-h: 5rem;
+      --nav-h: 5.5rem;
+      --gap: 1.5rem;
+      --side: 2.5rem;
+      --pad: 2.5rem;
+      --strip: 4.5rem;
     }
   }
+  ::selection {
+    background-color: var(--color-deep);
+    color: var(--color-white);
+  }
   :focus-visible {
-    outline: 2px solid var(--color-teal-800);
-    outline-offset: 2px;
+    outline: 3px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+  main:focus,
+  h1:focus {
+    outline: none;
   }
   button {
     cursor: pointer;
   }
-  button:disabled {
+  button:disabled,
+  [aria-disabled="true"] {
     cursor: not-allowed;
   }
 }
 
+@property --corner {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+/* Which of the three card tabs the white shape is at: 0 to 2, and between them while it glides. */
+@property --at {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 @layer components {
-  /* ---------- nav and footer: the teal bands ---------- */
-  .band {
-    @apply bg-teal-500 text-gray;
+  .skip {
+    @apply absolute left-4 z-10 rounded-xl bg-deep px-4 py-3 font-semibold text-mint;
+    top: -6rem;
   }
+  .skip:focus {
+    top: 1rem;
+  }
+
+  /* ---------- header: the logo on the page, Send and Receive as index tabs of the big folder ---------- */
   .nav {
-    padding-top: env(safe-area-inset-top);
-  }
-  .nav__inner {
-    @apply flex w-full items-center justify-between px-4 sm:px-8;
+    @apply flex items-end justify-between gap-[8px];
+    box-sizing: content-box;
     height: var(--nav-h);
+    padding: env(safe-area-inset-top) var(--gap) 0;
   }
+  /* In px: a larger text size must not let the logo push the tabs off the screen. */
   .logo {
-    @apply h-9 w-auto sm:h-11;
+    @apply mb-3 ml-[8px] h-[32px] w-auto shrink-0 min-[22.5rem]:h-[36px] sm:mb-4 sm:ml-[16px] sm:h-[52px];
+  }
+  /* Built like the card's tabs: a light blue strip that runs on behind the folder, and the open
+     tab in the folder's teal on top of it. Narrower where the logo needs the room. */
+  .nav__pages {
+    @apply relative grid w-44 min-w-0 grid-cols-2 sm:w-72;
+    --tab-h: 3.25rem;
+    height: calc(var(--tab-h) + var(--r-card));
+    padding-bottom: var(--r-card);
+    margin-bottom: calc(var(--r-card) * -1);
+    /* The strip's corner is cut wider under the open tab, so none of it rims the teal one. */
+    border-radius: calc(var(--r-card) + 4px) var(--r-card) 0 0;
+    /* Nothing passes the folder's right edge; the left foot of Send may stand out. */
+    clip-path: inset(0 0 0 -2rem);
+    background: linear-gradient(var(--color-aqua) 0 0) left / 100% 100% no-repeat;
+    transition: border-radius var(--slide);
+  }
+  .nav__pages[data-last] {
+    border-radius: var(--r-card) calc(var(--r-card) + 4px) 0 0;
+    /* 1px short on the right, so no light blue rims the teal edge; only once the tab is there. */
+    background-size: calc(100% - 1px) 100%;
+    transition:
+      border-radius var(--slide),
+      background-size 0s 350ms;
+  }
+  @media (min-width: 40rem) {
+    .nav__pages {
+      --tab-h: 4rem;
+    }
+  }
+  /* The closed Send tab's own foot. While Send is open it waits 3px deeper, so none of it rims
+     the teal foot that lies over it. */
+  .nav__pages::before {
+    --foot: var(--color-aqua);
+    bottom: calc(var(--r-card) - 1px);
+    transform: translate(3px, 3px);
+    transition: transform var(--slide);
+  }
+  .nav__pages[data-last]::before {
+    transform: none;
+  }
+  .nav__page {
+    @apply relative font-semibold text-ink sm:text-xl;
+    font-size: min(1.0625rem, max(17px, 5.5vw));
+    border-radius: var(--r-card);
+  }
+  @media (min-width: 40rem) {
+    .nav__page {
+      font-size: min(1.25rem, max(20px, 5.5vw));
+    }
+  }
+  .nav__page:focus-visible {
+    outline-offset: -6px;
+  }
+  .nav__page:not([aria-current]):hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+  }
+  .nav__page:not([aria-current]):active {
+    text-decoration-thickness: 4px;
+  }
+  /* The open tab, one shape with the folder: it ends 1px under the folder's top edge. */
+  .nav__ground {
+    @apply absolute top-0 left-0 w-1/2 bg-teal;
+    bottom: calc(var(--r-card) - 1px);
+    border-radius: var(--r-card) var(--r-card) 0 0;
+    transition: transform var(--slide);
+  }
+  .nav__pages[data-last] .nav__ground {
+    transform: translateX(100%);
+  }
+  /* The curve where a tab meets the folder. */
+  .nav__pages::before,
+  .nav__ground::before,
+  .nav__ground::after {
+    content: "";
+    position: absolute;
+    right: calc(100% - 1px);
+    width: 21px;
+    height: 21px;
+    background: radial-gradient(circle at 0 0, transparent 19.5px, var(--foot, var(--color-teal)) 20px);
+  }
+  .nav__ground::before,
+  .nav__ground::after {
+    bottom: 0;
+  }
+  .nav__ground::after {
+    right: auto;
+    left: calc(100% - 1px);
+    transform: scaleX(-1);
+  }
+
+  /* ---------- stage: the big folder. Send and Receive lie in it side by side, one in view ---------- */
+  .nav,
+  main {
+    overflow-x: clip; /* the tab's curve and the page out of view add no sideways scroll */
+  }
+  .stage {
+    @apply relative flow-root;
+    margin-inline: var(--gap);
+    --corner: var(--r-card); /* the folder's top right, before the next line */
+    /* Round only as far as the teal tab and its 20px curve have cleared it; 3.14 = tab width / --r-card. */
+    --bend: clamp(0px, var(--corner) * var(--tab-r, 3.14) - 20px, var(--r-card));
+    transition: --corner var(--slide);
+  }
+  @media (min-width: 40rem) {
+    .stage {
+      --tab-r: 5.14;
+    }
+  }
+  /* Receive is the last tab, flush with the folder's edge: the edge goes straight up into it. */
+  .nav:has([data-last]) + main .stage {
+    --corner: 0px;
+  }
+  .stage__body {
+    @apply relative bg-teal;
+    border-radius: var(--r-card) var(--bend) var(--r-card) var(--r-card);
+  }
+  /* Clipped only while sliding, so at rest no shadow or focus ring is cut (see lib/useSlide.js).
+     The body runs on above by --reach and is cut off at the top, so it can move down or up
+     to the new height while its top edge stays. */
+  .stage[data-sliding] {
+    clip-path: inset(0 0 -300vh round var(--r-card) var(--bend) 0 0);
+  }
+  .stage[data-sliding] .stage__body {
+    overflow: clip;
+    margin-top: calc(var(--reach) * -1);
+    padding-top: var(--reach);
+  }
+  /* Heading and card, centered. */
+  .pane {
+    @apply relative flex w-full flex-col items-center justify-center gap-8 px-2 pt-8 pb-10 sm:gap-10 sm:px-6 sm:pt-10 sm:pb-16;
+    min-height: calc(100svh - var(--nav-h) - env(safe-area-inset-top) - var(--gap));
+    transition: transform var(--slide);
+  }
+  /* The page coming in is there at once, for focus too; the one going out stays until it is out. */
+  .pane[inert] {
+    position: absolute;
+    top: var(--reach, 0);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform var(--slide),
+      visibility var(--slide);
+  }
+  .pane + .pane[inert] {
+    transform: translateX(100%);
+  }
+  .head {
+    @apply max-w-3xl px-2 text-center text-ink sm:px-0;
+  }
+  .head :is(h1, .h1) {
+    @apply text-balance;
+    font-size: clamp(2.25rem, 1.55rem + 2.9vw, 4rem);
+    font-weight: 750;
+    line-height: 1.04;
+    letter-spacing: -0.03em;
+  }
+  .head p {
+    @apply mt-3 text-balance sm:text-xl;
+  }
+
+  /* ---------- card ---------- */
+  .card {
+    @apply relative flex w-full max-w-xl flex-col gap-4 bg-white p-4 text-deep sm:p-7;
+    border: 1px solid var(--color-white);
+    border-radius: var(--r-card);
+    box-shadow: 0 1.5rem 3rem -1.25rem color-mix(in srgb, var(--color-ink) 28%, transparent);
+  }
+  .card--key {
+    @apply max-w-3xl items-center gap-6;
+    animation: arrive 420ms var(--ease-out);
+  }
+  @media (min-width: 48rem) {
+    .card--key {
+      @apply flex-row gap-9 p-9;
+    }
+  }
+  .stack {
+    @apply flex w-full min-w-0 flex-1 flex-col gap-4;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(1.25rem);
+    }
+  }
+
+  /* ---------- the send card is a folder: three index tabs on its top edge ---------- */
+  .folio {
+    @apply w-full max-w-xl;
+    container-type: inline-size;
+  }
+  /* --n tabs, --i the open one (Upload.jsx). One number glides, and the white tab, its labels and the card's corners are all worked out
+     from it: they cannot drift apart, and a quick second switch turns round where they are. */
+  .tabs,
+  .tabs__ground,
+  .tabs__ink,
+  .card--send {
+    --at: var(--i);
+    --left: calc(var(--at) * 100cqi / var(--n)); /* from the white tab to the left end */
+    --right: calc((var(--n) - 1 - var(--at)) * 100cqi / var(--n));
+    transition: --at var(--glide);
   }
   .tabs {
-    @apply flex items-center gap-1 sm:gap-2;
+    @apply relative flex;
+    /* The strip runs on behind the card, so the card's round corners always sit on it. */
+    margin-bottom: calc(var(--r-card) * -1);
+    padding-bottom: var(--r-card);
+    border-radius: var(--r-card) var(--r-card) 0 0;
+    /* Two pieces that reach under the white tab's round corners only: a strip running on behind
+       it would show as a hairline along its edge on screens that round the two apart. */
+    background:
+      linear-gradient(var(--color-deep) 0 0) left /
+        min(40 * var(--left), var(--left) + var(--r-card)) 100%,
+      linear-gradient(var(--color-deep) 0 0) right /
+        min(40 * var(--right), var(--right) + var(--r-card)) 100%;
+    background-repeat: no-repeat;
   }
   .tab {
-    @apply flex min-h-11 items-center gap-2 rounded-lg px-3 font-bold text-gray transition-colors duration-300 hover:bg-black/10 sm:px-4;
+    @apply relative z-2 flex min-h-(--strip) min-w-0 flex-1 items-center justify-center font-semibold text-mint;
+    /* As the header's tabs: larger text grows them only as far as three fit side by side. */
+    gap: min(0.5rem, 3cqi);
+    font-size: min(1.125rem, max(18px, 5.5cqi));
+    line-height: 1.55;
+    border-radius: var(--r-card);
   }
-  .tab[aria-current="page"] {
-    @apply bg-white/35;
-  }
-  @media (max-width: 25.999rem) {
-    /* Narrow phones: labels only, so the logo and both tabs fit at 320px. */
-    .tab svg {
-      display: none;
-    }
+  @media (min-width: 40rem) {
     .tab {
-      @apply px-2.5;
+      gap: min(0.625rem, 3cqi);
+      font-size: min(1.25rem, max(20px, 5.5cqi));
     }
+  }
+  .tab[aria-selected="true"] {
+    @apply text-deep;
+    transition: color 0s 300ms; /* once the white tab is there; .tabs__ink does it until then */
+  }
+  .tab:focus-visible {
+    outline-offset: -6px;
+  }
+  .tab:not([aria-selected="true"]):not(:disabled):hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+  }
+  .tab:disabled:not([aria-selected="true"]) {
+    opacity: 0.6;
+  }
+  /* Holds the white tab above the card by its 1px border, so the two are one shape, and cuts the
+     tab's outer curve off at the card's edge. */
+  .tabs__clip {
+    @apply pointer-events-none absolute inset-0 z-1 overflow-clip;
+  }
+  .tabs__ground {
+    @apply absolute top-0 left-0 bg-white;
+    bottom: calc(var(--r-card) - 1px);
+    border: 1px solid var(--color-white);
+    border-bottom: 0;
+    /* One more px of white below, for screens that round the join apart. */
+    box-shadow: 0 2px 0 -1px var(--color-white);
+    /* As the last tab it runs half a pixel on, up to the edge that .tabs__clip shares with the card. */
+    width: calc(100% / var(--n) + max(0px, 0.5px - var(--right)));
+    border-radius: var(--r-card) var(--r-card) 0 0;
+    transform: translateX(var(--left));
+  }
+  /* The curve where a tab meets the card. */
+  .tabs__ground::before,
+  .tabs__ground::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: calc(1.25rem + 1px);
+    height: 1.25rem;
+  }
+  .tabs__ground::before {
+    right: calc(100% - 1px);
+    background: radial-gradient(circle at 0 0, transparent calc(1.25rem - 0.5px), var(--color-white) 1.25rem);
+  }
+  .tabs__ground::after {
+    left: calc(100% - 1px);
+    background: radial-gradient(circle at 100% 0, transparent calc(1.25rem - 0.5px), var(--color-white) 1.25rem);
+  }
+  .tabs__ink {
+    @apply pointer-events-none absolute inset-0 z-3 flex items-start;
+    clip-path: inset(0 var(--right) 0 var(--left));
+  }
+  .tabs__ink .tab {
+    @apply text-deep;
   }
 
-  /* ---------- stage: the main action, centered ---------- */
-  .stage {
-    @apply flex flex-col items-center justify-center gap-6 px-4 pt-8 pb-12 sm:px-6;
-    min-height: calc(100svh - var(--nav-h) - 4rem);
+  /* One height for Files, Folder and Text: their panels lie on top of each other. Long lists and
+     long text scroll inside; only very large type makes the card taller. */
+  .card--send {
+    min-height: var(--card-h);
+    /* A corner turns round only once the white tab and its curve have cleared it. */
+    border-top-left-radius: clamp(0px, var(--left) - 1.25rem, var(--r-card));
+    border-top-right-radius: clamp(0px, var(--right) - 1.25rem, var(--r-card));
   }
-  .pair {
-    @apply flex w-full flex-col items-center justify-center;
+  .panels {
+    @apply grid flex-auto;
+    grid-template-columns: minmax(0, 1fr);
+    --shift: 1rem; /* the card's padding: what moves never passes its edge */
+  }
+  @media (min-width: 40rem) {
+    .panels {
+      --shift: 1.75rem;
+    }
   }
   .panel {
-    @apply flex w-full max-w-lg flex-col gap-6 rounded-2xl bg-white p-6 shadow-xl sm:p-8;
+    @apply col-start-1 row-start-1 flex flex-col gap-4;
+    transition:
+      transform var(--glide),
+      opacity 220ms 40ms var(--ease-out);
   }
-  .panel.is-expired {
-    @apply pointer-events-none opacity-50 grayscale;
+  /* As with the pages: the one coming in is there at once, the one going out fades first. */
+  .panel[inert] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(calc(var(--shift) * -1));
+    transition:
+      transform var(--glide),
+      opacity 100ms linear,
+      visibility var(--glide);
   }
-  .panel__head {
-    @apply text-center;
+  .panel:not([inert]) ~ .panel {
+    transform: translateX(var(--shift));
   }
-  .panel__title {
-    @apply m-0 text-2xl font-bold tracking-tight text-balance sm:text-3xl;
+  /* The extra line above the list in Folder. */
+  .fold {
+    @apply -mt-4 grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      grid-template-rows var(--glide),
+      margin-top var(--glide),
+      opacity var(--glide),
+      visibility var(--glide);
   }
-  .panel__sub {
-    @apply mt-1 mb-0 text-gray-500;
+  .fold[data-open] {
+    @apply mt-0;
+    grid-template-rows: 1fr;
+    visibility: visible;
+    opacity: 1;
+  }
+  .fold > * {
+    @apply min-h-0 overflow-hidden;
   }
 
-  /* Success panel: opens and closes in --reverse-ms (REVERSE_ANIMATION_MS). */
-  .reveal {
-    @apply grid w-full max-w-lg opacity-0;
-    grid-template-rows: 0fr;
-    margin-top: 0;
-    transition:
-      grid-template-rows var(--reverse-ms) ease-in-out,
-      opacity var(--reverse-ms) ease-in-out,
-      margin-top var(--reverse-ms) ease-in-out;
+  /* ---------- Receive has the same start: heading and card as high as on Send ---------- */
+  .head--room {
+    @apply grid max-w-4xl; /* room for its longest title on one line */
   }
-  .reveal[data-open="true"] {
-    @apply opacity-100;
-    grid-template-rows: 1fr;
-    margin-top: 1.5rem;
+  .head--room > * {
+    @apply col-start-1 row-start-1;
   }
-  .reveal__inner {
-    @apply min-h-0 overflow-hidden rounded-2xl shadow-xl;
+  .head__room {
+    visibility: hidden;
   }
-  .reveal .panel {
-    @apply shadow-none;
+  /* --folio: the send card as measured in Upload.jsx, for text sizes that make it taller. */
+  .card--room {
+    min-height: max(var(--strip) + var(--card-h), var(--folio, 0px));
   }
-  @media (min-width: 68rem) {
-    /* Wide screens: the success panel glides in beside the upload card. */
-    .pair {
-      @apply flex-row items-start;
+  /* What was received fills the middle, its buttons stay at the bottom. */
+  .card--room > .textbox {
+    @apply flex-auto;
+  }
+  .card--room > :is(ul, .row) {
+    @apply my-auto;
+  }
+  .entry {
+    @apply flex flex-auto flex-col justify-center gap-5 text-center sm:gap-6;
+  }
+  /* The hint, or what went wrong, in one place with room for the longest message. */
+  .says {
+    @apply grid content-start;
+    min-height: 6.5rem;
+  }
+  @media (min-width: 40rem) {
+    .says {
+      min-height: 3.25rem;
     }
-    .reveal {
-      width: auto;
-      min-width: 0;
-      max-width: 0;
-      /* Closed, it takes no height, so the upload card stays centered. The height snaps
-         at the far end of the glide: after it closes, before it opens. */
-      max-height: 0;
-      grid-template-rows: 1fr;
-      margin-top: 0;
-      margin-left: 0;
-      transition:
-        max-width var(--reverse-ms) ease-in-out,
-        opacity var(--reverse-ms) ease-in-out,
-        margin-left var(--reverse-ms) ease-in-out,
-        max-height 0s linear var(--reverse-ms);
-    }
-    .reveal[data-open="true"] {
-      max-width: 32rem;
-      max-height: 80rem;
-      margin-top: 0;
-      margin-left: 2rem;
-      transition-delay: 0s;
-    }
-    .reveal .panel {
-      width: 32rem;
-      max-width: none;
-    }
+  }
+  .says > * {
+    @apply col-start-1 row-start-1 text-balance;
+  }
+  .says:has(.note:not(:empty)) .hintline {
+    visibility: hidden;
   }
 
   /* ---------- drop zone ---------- */
-  .dropzone {
-    @apply relative flex min-h-52 cursor-pointer flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed border-beigedark bg-beigelight/60 px-4 py-6 text-center transition-colors duration-300;
+  .zone {
+    @apply flex flex-1 cursor-pointer flex-col items-center justify-center gap-4 bg-haze px-4 py-3 text-center;
+    border: 2px dashed var(--color-moss);
+    border-radius: var(--r-in);
+    transition:
+      background-color 200ms var(--ease-out),
+      border-color 200ms var(--ease-out);
   }
-  .dropzone:hover,
-  .dropzone[data-drag="true"],
-  .dropzone[data-has-files] {
-    @apply border-teal-500 bg-teal-50;
+  /* The room an error line needs comes out of the zone, not out of the card's height. */
+  .panels:has(~ .note:not(:empty)) .zone {
+    @apply py-1;
   }
-  .dropzone__icon {
-    @apply h-12 w-12 text-gray-400 transition duration-300;
+  .zone:hover,
+  .zone[data-drag] {
+    border-color: var(--color-deep);
   }
-  .dropzone:hover .dropzone__icon,
-  .dropzone[data-drag="true"] .dropzone__icon,
-  .dropzone[data-has-files] .dropzone__icon {
-    @apply -translate-y-1 text-teal-700;
+  .zone[data-drag] {
+    @apply bg-aqua;
   }
-  .dropzone__hint {
-    @apply m-0 text-sm text-gray-500;
+  .zone[data-drag] .zone__hint {
+    @apply text-deep;
   }
-  .dropzone__hint strong {
-    @apply font-semibold text-teal-800;
+  .zone .btn:disabled {
+    @apply bg-white;
   }
-  .dropzone__actions {
-    @apply flex flex-wrap items-center justify-center gap-2;
+  .zone__title {
+    @apply text-2xl font-bold tracking-tight;
+  }
+  .zone__hint {
+    @apply max-w-xs text-base text-balance text-soft;
+  }
+  .veil {
+    @apply pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-haze text-2xl font-bold;
+    border-radius: inherit;
   }
 
-  /* ---------- buttons ---------- */
-  .btn {
-    @apply relative isolate inline-flex min-h-12 items-center justify-center gap-2 overflow-hidden rounded-xl bg-teal-700 px-6 py-3 font-semibold text-white shadow-md transition duration-300 hover:bg-teal-800 active:scale-[0.98] disabled:opacity-50;
+  .art {
+    @apply h-23 w-30;
+    overflow: visible;
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  .btn:disabled {
-    @apply hover:bg-teal-700;
+  .art rect,
+  .art path {
+    stroke: var(--color-deep);
+  }
+  .art__sheet {
+    fill: var(--color-white);
+  }
+  .art__paper {
+    fill: var(--color-aqua);
+  }
+  .art__back {
+    fill: var(--color-teal);
+  }
+  /* The thing being sent: the one warm spot on the page. */
+  .art__item {
+    fill: var(--color-coral);
+  }
+  .art g {
+    transition: transform 320ms var(--ease-out);
+  }
+  .zone[data-drag] .art__top,
+  .veil .art__top {
+    transform: translateY(-6px);
+  }
+  .zone[data-drag] .art__left,
+  .veil .art__left {
+    transform: translateX(-5px);
+  }
+  .zone[data-drag] .art__right,
+  .veil .art__right {
+    transform: translateX(5px);
+  }
+  @media (hover: hover) {
+    .zone:hover .art__top {
+      transform: translateY(-6px);
+    }
+    .zone:hover .art__left {
+      transform: translateX(-5px);
+    }
+    .zone:hover .art__right {
+      transform: translateX(5px);
+    }
+  }
+
+  /* ---------- buttons: one filled, one soft, one plain ---------- */
+  .btn {
+    @apply relative isolate inline-flex min-h-13 items-center justify-center gap-2.5 overflow-hidden bg-moss px-6 py-3 text-lg leading-tight font-semibold text-white;
+    border-radius: var(--r-btn);
+    transition: background-color 200ms var(--ease-out);
+  }
+  @media (hover: hover) {
+    .btn:hover {
+      @apply bg-deep;
+    }
+  }
+  .btn:active {
+    @apply bg-ink;
   }
   .btn--block {
     @apply w-full;
   }
-  .btn--icon {
-    @apply min-h-12 min-w-12 shrink-0 p-3;
+  .btn--soft {
+    @apply bg-haze text-deep;
   }
-  .btn--ghost {
-    @apply min-h-11 rounded-lg border-2 border-teal-700 bg-white px-4 py-2 text-sm text-teal-800 shadow-none hover:bg-teal-50 hover:text-teal-900;
+  @media (hover: hover) {
+    .btn--soft:hover {
+      @apply bg-aqua;
+    }
   }
-  .btn--ghost:disabled {
-    @apply hover:bg-white;
+  .btn--soft:active {
+    @apply bg-teal text-ink;
+  }
+  .btn--plain {
+    @apply -my-2 min-h-11 self-center bg-transparent py-2 text-base text-deep;
+  }
+  @media (hover: hover) {
+    .btn--plain:hover {
+      @apply bg-haze;
+    }
+  }
+  .btn--plain:active {
+    @apply bg-aqua;
   }
   .btn--sm {
-    @apply min-h-11 shrink-0 rounded-lg px-3 py-2 text-sm shadow-none sm:px-4;
+    @apply min-h-11 px-4 py-2 text-base;
+  }
+  .btn:disabled,
+  .btn[aria-disabled="true"]:not([aria-busy="true"]) {
+    @apply bg-haze text-soft;
+  }
+  /* Sending and zipping fill the button itself, over a darker ground so the edge shows. */
+  .btn[aria-busy="true"] {
+    @apply bg-ink;
   }
   .btn__fill {
-    @apply absolute inset-y-0 left-0 -z-10 bg-teal-900 transition-all duration-300 ease-out;
+    @apply absolute inset-0 -z-10 bg-moss;
+    transform-origin: left;
+    transition: transform 200ms var(--ease-out);
   }
-  .btn[aria-busy="true"] {
-    @apply opacity-100;
+  .icon-btn {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl;
+    transition: background-color 200ms var(--ease-out);
   }
-  .link {
-    @apply inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-bold tracking-widest text-gray-500 uppercase transition-colors duration-300 hover:text-red-600 disabled:opacity-40 disabled:hover:text-gray-500;
+  @media (hover: hover) {
+    .icon-btn:hover {
+      @apply bg-haze;
+    }
   }
-  .link--plain {
-    @apply hover:text-teal-800;
+  .actions {
+    @apply flex flex-wrap gap-3;
+  }
+  .actions .btn {
+    @apply flex-auto;
   }
 
-  .field {
-    @apply w-full rounded-xl border-2 border-gray-300 bg-white px-2 py-3.5 text-center font-mono text-lg tracking-[0.15em] text-gray outline-none transition duration-300 sm:px-3.5 sm:tracking-[0.2em] placeholder:text-base placeholder:tracking-normal placeholder:text-gray-400 focus:border-teal-600 focus:ring-4 focus:ring-teal-500/20 sm:text-2xl;
+  /* ---------- text ---------- */
+  .label {
+    @apply text-lg font-bold;
   }
-  .keybox {
-    @apply flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-beigedark bg-beigelight/60 p-6;
+  .textbox {
+    @apply block w-full bg-haze p-4 text-lg leading-relaxed;
+    min-height: 13rem;
+    max-height: 60svh;
+    border: 2px solid var(--color-moss);
+    border-radius: var(--r-in);
+    caret-color: var(--color-deep);
+    overscroll-behavior: contain;
   }
-  .keybox__label {
-    @apply mb-4 text-sm font-semibold text-gray-500;
+  textarea.textbox {
+    /* Takes the room the card has left, whatever is typed. */
+    flex: 1 1 0;
+    min-height: 8rem;
+    max-height: none;
+    resize: none;
+  }
+  textarea.textbox::placeholder {
+    color: var(--color-soft);
+    opacity: 1;
+  }
+  textarea.textbox:focus {
+    outline: 3px solid var(--color-deep);
+    outline-offset: -2px;
+  }
+  .textbox--read {
+    @apply overflow-auto font-sans;
+    border-color: transparent;
+    min-height: 8rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .textbox--empty {
+    @apply flex items-center justify-center text-center text-soft;
+    border-color: transparent;
+    min-height: 8rem;
+  }
+  .split {
+    @apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-base text-soft;
+  }
+  .hintline:empty,
+  .note:empty {
+    display: none;
+  }
+  .note {
+    @apply w-full text-center font-semibold text-balance;
+  }
+  .note[data-tone="error"] {
+    @apply text-rust;
+  }
+  /* A mark as well as a colour. Drawn, because the site's policy allows no inline images. */
+  .note[data-tone="error"]:not(:empty)::before {
+    content: "!" / "";
+    @apply mr-2 inline-flex items-center justify-center rounded-full bg-rust text-sm font-bold text-white;
+    width: 1.25rem;
+    height: 1.25rem;
+    line-height: 1;
+    vertical-align: 0.05em;
   }
 
   /* ---------- file rows ---------- */
   .staged {
-    @apply flex flex-col gap-4;
-  }
-  .staged__summary {
-    @apply m-0 flex items-center justify-between text-sm text-gray-500;
+    @apply flex items-center justify-between gap-3;
   }
   .rows {
-    @apply flex max-h-60 flex-col gap-2 overflow-y-auto pr-1;
+    @apply -mx-1.5 flex flex-col overflow-y-auto px-1.5;
+    flex: 1 1 0;
+    min-height: 5rem;
     overscroll-behavior: contain;
   }
   .row {
-    @apply flex items-center justify-between gap-3 rounded-xl border border-beigedark bg-beigelight/50 p-3 transition-colors duration-300 hover:border-teal-500;
+    @apply flex shrink-0 items-center gap-3 py-2;
+    content-visibility: auto;
+    contain-intrinsic-height: 4rem;
   }
-  .row__main {
-    @apply flex min-w-0 flex-1 items-center gap-3;
+  .badge {
+    @apply flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-aqua object-cover text-sm font-bold text-deep uppercase;
   }
   .row__text {
-    @apply flex min-w-0 flex-col;
+    @apply flex min-w-0 flex-1 flex-col leading-snug;
   }
   .row__name {
-    @apply truncate font-medium text-gray;
+    @apply truncate font-semibold;
   }
   .row__meta {
-    @apply text-xs text-gray-500;
-  }
-  .row__icon {
-    @apply h-9 w-9 shrink-0 text-teal-700;
-  }
-  .row__thumb {
-    @apply h-9 w-9 shrink-0 rounded-md object-cover;
-  }
-  .icon-btn {
-    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors duration-300 hover:bg-red-50 hover:text-red-600;
+    @apply text-base text-soft;
+    font-variant-numeric: tabular-nums;
   }
 
-  .status {
-    @apply m-0 text-center font-medium;
+  /* ---------- the key ---------- */
+  /* Sized from --cells (characters plus dashes), so any key length fills its row. */
+  .tiles {
+    @apply grid w-full;
+    grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+    container-type: inline-size;
   }
-  .status[data-tone="ok"] {
-    @apply text-teal-800;
+  .tile,
+  .keyfield input {
+    --cell: calc(100cqi / var(--cells));
+    @apply font-key font-bold;
+    font-size: clamp(1.125rem, calc(var(--cell) * 1.05), 2.25rem);
+    line-height: 1;
   }
-  .status[data-tone="error"] {
-    @apply text-red-700;
+  .tile {
+    @apply flex items-center justify-center bg-aqua;
+    height: clamp(2.75rem, calc(var(--cell) * 1.25), 4.25rem);
+    margin-inline: clamp(1px, calc(var(--cell) * 0.05), 3px);
+    border-radius: clamp(0.375rem, calc(var(--cell) * 0.2), 0.75rem);
   }
-
-  /* ---------- live key panel ---------- */
-  .live {
-    @apply flex flex-col gap-5 rounded-xl border border-teal-100 bg-teal-50 p-5 text-teal-900 sm:p-6;
+  /* The sample in the three steps can get narrower than any real key: no smallest size there. */
+  .steps .tile {
+    font-size: min(calc(var(--cell) * 1.05), 2.25rem);
+    height: min(calc(var(--cell) * 2.6), 2.75rem);
   }
-  .live__label {
-    @apply m-0 text-center text-sm font-bold;
+  .tile--dash {
+    @apply bg-transparent text-soft;
   }
-  .live__heading {
-    @apply m-0 border-t border-teal-200 pt-4 text-center text-xs font-extrabold tracking-widest text-teal-800 uppercase;
+  .sent {
+    @apply flex items-center gap-2 text-lg font-bold;
   }
-  .live__foot {
-    @apply m-0 text-center text-xs font-medium text-teal-800;
+  .sent svg {
+    @apply text-moss;
   }
   .qr {
-    @apply mx-auto rounded-2xl border border-teal-100 bg-white p-3 shadow-md transition duration-500 hover:scale-105;
+    @apply relative flex shrink-0 items-center justify-center bg-white;
+    width: 16rem;
+    height: 16rem;
   }
-  .qr img {
-    @apply block h-44 w-44 object-contain sm:h-48 sm:w-48;
+  .qr iframe {
+    @apply absolute inset-0 h-full w-full border-0;
   }
-  .key {
-    @apply flex items-center justify-between gap-3 rounded-xl border border-teal-100 bg-white p-2 pl-4 shadow-sm;
-  }
-  .key--solo {
-    @apply justify-center py-3 pl-2;
-  }
-  .key__value {
-    @apply truncate font-mono text-lg font-bold tracking-wider text-darkteal sm:text-xl sm:tracking-widest;
+  .qr__note {
+    @apply p-6 text-center text-balance text-soft;
   }
 
-  /* ---------- countdown: plain numerals ---------- */
-  .timer {
-    @apply flex items-center justify-between gap-4 rounded-xl bg-white px-4 py-3 text-teal-900 shadow-sm;
+  /* One real input over the tiles: letter spacing drops each character into its tile,
+     so caret, selection and paste stay native. */
+  .keyfield {
+    @apply relative;
+    /* clip, not hidden: a hidden box still scrolls when the caret reaches its edge */
+    overflow: clip;
+    container-type: inline-size;
+    margin: -4px;
+    padding: 4px;
   }
-  .timer__label {
-    @apply flex items-center gap-2 text-sm font-semibold;
+  .keyfield .tile:not(.tile--dash) {
+    @apply bg-haze;
+    box-shadow: inset 0 0 0 2px var(--color-moss);
   }
-  .timer__digits {
-    @apply font-mono text-3xl leading-none font-bold text-darkteal;
+  .keyfield:focus-within .tile:not(.tile--dash) {
+    box-shadow: inset 0 0 0 2px var(--color-deep);
   }
-  .timer[data-urgent="true"] {
-    @apply text-red-700;
+  .keyfield:focus-within .tile[data-next] {
+    @apply bg-white;
+    box-shadow: inset 0 0 0 4px var(--color-deep);
   }
-  .timer[data-urgent="true"] .timer__digits {
-    @apply text-red-600;
+  .keyfield[data-error] .tile:not(.tile--dash) {
+    box-shadow: inset 0 0 0 2px var(--color-rust);
   }
-  .timer[data-expired="true"] {
-    @apply text-gray-500;
+  .keyfield input {
+    @apply absolute bg-transparent;
+    inset: 4px auto 4px 4px;
+    /* One spare cell, so the caret after the last character never scrolls the row. */
+    width: calc(100% + var(--cell));
+    padding-left: calc((var(--cell) - 1ch) / 2);
+    letter-spacing: calc(var(--cell) - 1ch);
+    caret-color: var(--color-deep);
+    outline: none;
   }
-  .timer[data-expired="true"] .timer__digits {
-    @apply text-gray-500;
+  .hintline {
+    @apply text-base text-soft;
   }
 
-  /* ---------- notes under the card ---------- */
-  .caption {
-    @apply m-0 max-w-lg text-center text-sm text-gray-500 text-balance;
+  /* ---------- time left: the bar empties ---------- */
+  .time {
+    @apply relative isolate flex min-h-14 w-full items-center justify-between gap-3 overflow-hidden bg-haze px-4 text-ink;
+    border-radius: var(--r-btn);
   }
+  .time__fill {
+    @apply absolute inset-0 -z-10 bg-teal;
+    transform-origin: left;
+    transition:
+      transform 1s linear,
+      background-color 400ms var(--ease-out);
+  }
+  .time[data-urgent] .time__fill {
+    @apply bg-coral;
+  }
+  .time__label {
+    @apply font-semibold;
+  }
+  .time__digits {
+    @apply font-key text-2xl font-bold;
+  }
+
+  /* ---------- home-screen hint ---------- */
   .hint {
-    @apply flex max-w-md items-start gap-3 rounded-xl border border-beigedark bg-white/60 py-2 pr-1 pl-4 text-sm text-gray-600;
+    @apply flex w-full max-w-xl items-start gap-3 bg-haze py-2 pr-1 pl-4 text-base text-deep;
+    border-radius: var(--r-in);
   }
   .hint__icon {
-    @apply mt-2.5 h-4 w-4 shrink-0 text-teal-700;
+    @apply mt-3 h-5 w-5 shrink-0;
   }
   .hint__text {
-    @apply m-0 py-2;
+    @apply flex-1 py-2;
   }
   .hint__title {
-    @apply font-semibold text-gray;
+    @apply font-bold;
   }
 
-  /* ---------- why ---------- */
-  .why {
-    @apply mx-auto w-full max-w-5xl px-4 pt-8 pb-16 sm:px-8;
+  /* ---------- below the stage: a white sheet standing on the edge of one deep base ---------- */
+  .about {
+    --lap: 7rem; /* how far the sheet reaches over the base */
+    @apply pt-16 sm:pt-24;
   }
-  .why__head {
-    @apply mb-8 text-center;
+  .sheet {
+    @apply relative z-1 bg-white py-10 sm:py-14;
+    margin-inline: max(var(--side), (100% - 72rem) / 2);
+    padding-inline: var(--pad);
+    border-radius: var(--r-card);
+    box-shadow: 0 1.5rem 3rem -1.25rem color-mix(in srgb, var(--color-ink) 40%, transparent);
   }
-  .why__title {
-    @apply m-0 text-xl font-extrabold tracking-tight text-gray;
+  /* The base: details and footer, as wide as the big folder, text in line with the sheet's. */
+  .facts,
+  .footer {
+    @apply bg-deep text-mint;
+    margin-inline: var(--gap);
+    padding-inline: calc(max(var(--side), (100% - 72rem) / 2) + var(--pad) - var(--gap));
   }
-  .why__intro {
-    @apply mx-auto mt-2 mb-0 max-w-2xl text-sm text-gray-500;
+  .about__title {
+    @apply max-w-2xl text-balance;
+    font-size: clamp(1.75rem, 1.35rem + 1.7vw, 2.75rem);
+    font-weight: 750;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
   }
-  .why__grid {
-    @apply m-0 grid list-none grid-cols-1 gap-6 p-0 sm:grid-cols-2 lg:grid-cols-3;
+  .steps {
+    @apply mt-8 grid gap-12 md:grid-cols-3 md:gap-10 lg:gap-16;
   }
-  .why__card {
-    @apply flex flex-col items-center rounded-3xl border border-beigedark bg-white p-6 text-center shadow-sm transition duration-300 hover:border-teal-500 hover:shadow-md;
+  .steps__art {
+    @apply mb-5 flex max-w-xs items-end md:h-28;
   }
-  .why__chip {
-    @apply mb-4 rounded-2xl bg-teal-50 p-3 text-teal-700;
+  .steps .art {
+    margin-left: -0.7rem;
   }
-  .why__card h3 {
-    @apply m-0 mb-2 text-base font-bold text-gray;
+  .steps h3 {
+    @apply text-2xl font-bold tracking-tight;
   }
-  .why__card p {
-    @apply m-0 text-xs leading-relaxed font-medium text-gray-500;
+  .steps p {
+    @apply mt-1.5 max-w-sm text-soft;
+  }
+  .steps .time {
+    @apply justify-end;
+  }
+  .facts {
+    @apply grid gap-10 pb-14 sm:gap-14 sm:pb-20;
+    margin-top: calc(var(--lap) * -1);
+    padding-top: calc(var(--lap) + clamp(3.5rem, 7vw, 6rem));
+    border-radius: var(--r-card) var(--r-card) 0 0;
+  }
+  .facts__list {
+    @apply grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12;
+  }
+  /* Titles in a row end on one line, so the texts under them start on one line. */
+  .facts__list > div {
+    @apply row-span-2 grid gap-y-1;
+    grid-template-rows: subgrid;
+  }
+  .facts dt {
+    @apply self-end text-lg font-bold text-balance lg:text-[1.0625rem];
+  }
+  .facts dd {
+    @apply text-pretty text-aqua lg:pr-4;
   }
 
-  /* ---------- footer ---------- */
+  /* ---------- footer: the foot of the base ---------- */
+  .footer {
+    /* 1px into the details, for screens that round the join apart. */
+    margin-top: -1px;
+    margin-bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    border-radius: 0 0 var(--r-card) var(--r-card);
+  }
   .footer__inner {
-    @apply mx-auto w-full max-w-5xl px-4 py-8;
+    @apply grid gap-8 pt-6 pb-8 sm:pt-10 sm:pb-10 md:grid-cols-[1fr_auto] md:items-end;
   }
-  .footer__top {
-    @apply flex flex-col items-center gap-4 md:flex-row md:justify-between;
-  }
-  .footer__brand {
-    @apply flex flex-col items-center gap-2 md:items-start;
+  .footer__logo {
+    @apply h-16 w-auto text-ink sm:h-20;
+    filter: invert(1); /* the same black file (and its alt text) drawn light */
+    /* Lines the first dot up with the text below. */
+    margin-left: -0.15rem;
   }
   .footer__tagline {
-    @apply m-0 text-xs;
+    @apply mt-3;
   }
   .footer__links {
-    @apply m-0 flex list-none gap-2 p-0;
+    @apply -mx-3 flex flex-wrap;
   }
   .footer__link {
-    @apply flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-300 hover:bg-black/10;
+    @apply flex min-h-11 items-center px-3 text-lg font-semibold underline decoration-1 underline-offset-4;
+  }
+  @media (hover: hover) {
+    .footer__link:hover {
+      text-decoration-thickness: 3px;
+    }
   }
   .footer__legal {
-    @apply m-0 mt-6 border-t border-teal-700/30 pt-4 text-center text-[10px] tracking-widest uppercase;
+    @apply text-base text-aqua md:col-span-2;
+  }
+  .footer :focus-visible {
+    outline-color: var(--color-mint);
+  }
+  :is(.facts, .footer) ::selection {
+    @apply bg-aqua text-ink;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Tabular figures wherever a number counts down. */
-.num {
-  font-variant-numeric: tabular-nums;
-}
-
-/* ------------------------------------------------------------------
-   Reduced motion: every state change stays visible, the travel goes.
-------------------------------------------------------------------- */
+/* Reduced motion: every state change stays visible, the travel goes. */
 @media (prefers-reduced-motion: reduce) {
-  .reveal,
-  .reveal[data-open="true"],
-  .dropzone,
-  .dropzone__icon,
-  .btn,
-  .btn__fill,
-  .qr,
-  .row,
-  .why__card,
-  .field {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
+  *,
+  *::before,
+  *::after {
+    transition: none;
+    animation: none;
   }
-  .dropzone:hover .dropzone__icon,
-  .dropzone[data-drag="true"] .dropzone__icon,
-  .dropzone[data-has-files] .dropzone__icon {
+  .art g {
     transform: none;
   }
-  .btn:active,
-  .qr:hover {
+  .panel,
+  .panel[inert],
+  .panel:not([inert]) ~ .panel {
     transform: none;
+    transition: opacity 150ms;
+  }
+}
+
+/* The system's own colours: the page's teal and light blue are gone there, so say which is open. */
+@media (forced-colors: active) {
+  .nav__page[aria-current] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  .nav__page[aria-current]:focus-visible {
+    outline-color: HighlightText;
+  }
+  .tabs__ink {
+    display: none;
   }
 }

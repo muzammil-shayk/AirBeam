@@ -1,55 +1,93 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Navbar from "./components/NavBar.jsx";
 import Footer from "./components/Footer.jsx";
+import SEOSection from "./components/SEOSection.jsx";
 import Upload from "./pages/Upload.jsx";
 import Download from "./pages/Download.jsx";
+import { BLOCKED, COMMON } from "./content.js";
+import { parseFragment } from "./lib/e2e.js";
+import { canEncrypt } from "./lib/keys.js";
+import { takeLink } from "./lib/link.js";
+import { recall, remember } from "./lib/session.js";
+import { useSlide } from "./lib/useSlide.js";
+
+// What this tab had open before a refresh.
+const received = () => {
+  const kept = recall("received");
+  const secret = parseFragment(kept?.fragment ?? "");
+  return secret && { secret, code: kept.code, createdAt: kept.createdAt };
+};
+
+// Read once, before anything renders: the link must leave the address at once.
+const link = takeLink();
+const start = {
+  link: link ?? received(),
+  page: link ? "download" : (recall("page")?.page ?? "upload"),
+};
+
+const Blocked = () => {
+  const { title, text } = window.isSecureContext ? BLOCKED.browser : BLOCKED.address;
+  return (
+    <section className="pane">
+      <div className="head">
+        <h1>{title}</h1>
+        <p>{text}</p>
+      </div>
+    </section>
+  );
+};
 
 const App = () => {
-  const getInitialPage = () => {
-    const params = new URLSearchParams(window.location.search);
-    const key = params.get("key");
-    const lastUpload = sessionStorage.getItem("lastUpload");
-    
-    if (key && lastUpload) {
-      try {
-        const { downloadKey } = JSON.parse(lastUpload);
-        if (key && downloadKey && key.toUpperCase() === downloadKey.toUpperCase()) {
-          return "upload"; // Uploader is refreshing
-        }
-      } catch {
-        // Ignore JSON parse errors
-      }
-    }
-    return key ? "download" : "upload";
+  const [page, setPage] = useState(start.page);
+  const [opened, setOpened] = useState(start.link);
+  const [stageRef, measure] = useSlide(page);
+  const onUpload = page === "upload";
+
+  const show = (next) => {
+    measure();
+    setPage(next);
   };
 
-  const [currentPage, setCurrentPage] = useState(getInitialPage);
-  
-  const [downloadKey] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("key")?.toUpperCase() || null;
-  });
+  useEffect(() => remember("page", { page, createdAt: Date.now() }), [page]);
 
-  const handlePageChange = (page) => {
-    setCurrentPage(page);
-  };
-
-  const renderPage = () => {
-    if (currentPage === "upload") {
-      return <Upload />;
-    }
-    if (currentPage === "download") {
-      return <Download initialDownloadKey={downloadKey} />;
-    }
-    return <Upload />;
-  };
+  // A link pasted into this tab does not reload the page.
+  useEffect(() => {
+    const onHashChange = () => {
+      const pasted = takeLink();
+      if (!pasted) return;
+      setOpened(pasted);
+      measure();
+      setPage("download");
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
-    <div className="flex min-h-svh flex-col">
-      <Navbar currentPage={currentPage} onPageChange={handlePageChange} />
-      <main className="flex-1">{renderPage()}</main>
+    <>
+      <a className="skip" href="#main">
+        {COMMON.skip}
+      </a>
+      <Navbar currentPage={page} onPageChange={canEncrypt ? show : null} />
+      <main id="main" tabIndex={-1}>
+        <div className="stage" ref={stageRef}>
+          <div className="stage__body">
+            {canEncrypt ? (
+              <>
+                {/* Both pages stay mounted: a look at the other one never loses a file, a text or a running upload. */}
+                <Upload active={onUpload} />
+                <Download active={!onUpload} link={opened} />
+              </>
+            ) : (
+              <Blocked />
+            )}
+          </div>
+        </div>
+        <SEOSection />
+      </main>
       <Footer />
-    </div>
+    </>
   );
 };
 

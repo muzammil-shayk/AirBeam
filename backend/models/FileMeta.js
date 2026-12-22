@@ -3,33 +3,36 @@ import { deleteGridFSFile } from "../utils/gridfs.js";
 
 const fileMetaSchema = new mongoose.Schema(
   {
-    filename: { type: String, required: true },
-    originalName: { type: String, required: true },
-    size: { type: Number, required: true },
-    contentType: { type: String, required: true },
+    // The lookup ID. MongoDB always keeps _id unique, so two uploads cannot share one.
+    // Mixed, because records from before end-to-end encryption have an ObjectId here.
+    _id: { type: mongoose.Schema.Types.Mixed, required: true },
+    // The real name and type are inside the ciphertext. These are the same for every upload.
+    originalName: { type: String, default: "airbeam.bin" },
+    contentType: { type: String, default: "application/octet-stream" },
+    size: { type: Number, required: true }, // of the ciphertext
     gridFsId: { type: mongoose.Schema.Types.ObjectId, required: true },
-    uploaderIP: { type: String, required: false },
-    downloadCount: { type: Number, default: 0 },
-    downloadKey: { type: String, required: true },
-    createdAt: {
-      type: Date,
-      default: Date.now,
-    },
+    pending: Boolean, // set until the blob is completely stored
+    createdAt: { type: Date, default: Date.now },
   },
-  { timestamps: true }
+  {
+    versionKey: false,
+    // Every response serializes through this list. Older records also hold an IP: never sent.
+    toJSON: {
+      transform: (doc, { _id, originalName, contentType, size, gridFsId, createdAt }) => ({
+        lookupId: _id,
+        originalName,
+        contentType,
+        size,
+        gridFsId,
+        createdAt,
+      }),
+    },
+  }
 );
 
-fileMetaSchema.pre("deleteOne", { document: true }, async function (next) {
-  console.log(
-    `Pre-deleteOne hook triggered for file with key: ${this.downloadKey}`
-  );
-  try {
-    await deleteGridFSFile(this.gridFsId);
-    next();
-  } catch (error) {
-    console.error("Error in pre-deleteOne hook:", error);
-    next(error);
-  }
+// The bytes go first: if that fails the record stays, and the next cleanup tries again.
+fileMetaSchema.pre("deleteOne", { document: true, query: false }, async function () {
+  await deleteGridFSFile(this.gridFsId);
 });
 
 const FileMeta = mongoose.model("FileMeta", fileMetaSchema);

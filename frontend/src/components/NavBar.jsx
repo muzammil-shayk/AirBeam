@@ -1,34 +1,31 @@
 import React from "react";
-import { Upload, Download } from "lucide-react";
 import logo from "../assets/airbeamlogo.svg";
 import { NAV } from "../content.js";
 
-const Navbar = ({ currentPage, onPageChange }) => {
-  const tabs = [
-    { page: "upload", label: NAV.upload, icon: <Upload size={18} aria-hidden="true" /> },
-    { page: "download", label: NAV.download, icon: <Download size={18} aria-hidden="true" /> },
-  ];
-
-  return (
-    <nav className="band nav" aria-label="Primary">
-      <div className="nav__inner">
-        <img src={logo} alt="AirBeam" className="logo" />
-        <div className="tabs">
-          {tabs.map(({ page, label, icon }) => (
-            <button
-              key={page}
-              className="tab"
-              onClick={() => onPageChange(page)}
-              aria-current={currentPage === page ? "page" : undefined}
-            >
-              {icon}
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </nav>
-  );
-};
+const Navbar = ({ currentPage, onPageChange }) => (
+  <header className="nav">
+    <img src={logo} alt="AirBeam" width="304" height="92" className="logo" />
+    {onPageChange && (
+      <nav
+        className="nav__pages"
+        aria-label={NAV.label}
+        data-last={currentPage === "download" ? "" : undefined}
+      >
+        <span className="nav__ground" aria-hidden="true" />
+        {["upload", "download"].map((page) => (
+          <button
+            key={page}
+            type="button"
+            className="nav__page"
+            onClick={() => onPageChange(page)}
+            aria-current={currentPage === page ? "page" : undefined}
+          >
+            {NAV[page]}
+          </button>
+        ))}
+      </nav>
+    )}
+  </header>
+);
 
 export default Navbar;
