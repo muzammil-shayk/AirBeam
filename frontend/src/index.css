@@ -412,15 +412,16 @@
     position: absolute;
     bottom: 0;
     width: calc(1.25rem + 1px);
-    height: 1.25rem;
+    /* 1px more than the curve: the ground ends 1px under the card edge, the circle must not. */
+    height: calc(1.25rem + 1px);
   }
   .tabs__ground::before {
-    right: calc(100% - 1px);
-    background: radial-gradient(circle at 0 0, transparent calc(1.25rem - 0.5px), var(--color-white) 1.25rem);
+    right: 100%;
+    background: radial-gradient(circle at 0 0, transparent calc(1.25rem - 0.25px), var(--color-white) calc(1.25rem + 0.25px));
   }
   .tabs__ground::after {
-    left: calc(100% - 1px);
-    background: radial-gradient(circle at 100% 0, transparent calc(1.25rem - 0.5px), var(--color-white) 1.25rem);
+    left: 100%;
+    background: radial-gradient(circle at 100% 0, transparent calc(1.25rem - 0.25px), var(--color-white) calc(1.25rem + 0.25px));
   }
   .tabs__ink {
     @apply pointer-events-none absolute inset-0 z-3 flex items-start;
