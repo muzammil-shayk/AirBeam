@@ -103,7 +103,8 @@ const FileView = ({ item, savedBefore }) => {
 // link: { secret, code, createdAt } from a link or from before a refresh, { problem } for a link that cannot work, or null.
 const Download = ({ active, link }) => {
   const [code, setCode] = useState("");
-  const [caret, setCaret] = useState(0); // the tile the input's caret is at
+  // The tiles the input's selection runs from and to; the same twice for a bare caret.
+  const [[from, to], setPicked] = useState([0, 0]);
   // { secret, code, file, item, ... }. file is what the server knows, item what this browser unlocked.
   const [transfer, setTransfer] = useState(null);
   const [progress, setProgress] = useState(link?.secret ? OPENING : null);
@@ -225,13 +226,24 @@ const Download = ({ active, link }) => {
     if (expired && !busy) setTransfer((now) => (now?.late ? now : null));
   }, [expired, busy]);
 
+  // Not onSelect: React reports nothing while a mouse drag is still selecting.
+  useEffect(() => {
+    const follow = () => {
+      const input = inputRef.current;
+      if (!input || document.activeElement !== input) return;
+      setPicked([tileAt(input.selectionStart), tileAt(input.selectionEnd)]);
+    };
+    document.addEventListener("selectionchange", follow);
+    return () => document.removeEventListener("selectionchange", follow);
+  }, []);
+
   const handleKeyInput = (e) => {
     const { value, selectionStart } = e.target;
     // A whole link pasted here works too.
     const secret = parseFragment(value.match(/#[\w-]+/)?.[0] ?? "");
     if (secret) {
       setCode("");
-      setCaret(0);
+      setPicked([0, 0]);
       open({ secret });
       return;
     }
@@ -244,7 +256,7 @@ const Download = ({ active, link }) => {
     // The tile is marked here too: React reports no selection change for this move.
     requestAnimationFrame(() => {
       inputRef.current?.setSelectionRange(caret, caret);
-      setCaret(tileAt(caret));
+      setPicked([tileAt(caret), tileAt(caret)]);
     });
   };
 
@@ -263,7 +275,7 @@ const Download = ({ active, link }) => {
     job.current?.abort();
     forget("received");
     setCode("");
-    setCaret(0);
+    setPicked([0, 0]);
     reset();
     headRef.current?.focus();
   };
@@ -390,7 +402,7 @@ const Download = ({ active, link }) => {
               style={{ "--cells": formatCode("0".repeat(LIMITS.keyLength)).length }}
               data-error={error ? "" : undefined}
             >
-              <KeyTiles filled={code.length} caret={caret} />
+              <KeyTiles filled={code.length} caret={from} picked={[from, to]} />
               <input
                 ref={inputRef}
                 id="downloadKey"
@@ -398,7 +410,6 @@ const Download = ({ active, link }) => {
                 type="text"
                 value={formatCode(code)}
                 onChange={handleKeyInput}
-                onSelect={(e) => setCaret(tileAt(e.target.selectionStart))}
                 readOnly={busy}
                 aria-invalid={error ? true : undefined}
                 aria-describedby="keyHint keyError"

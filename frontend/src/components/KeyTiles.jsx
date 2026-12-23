@@ -4,9 +4,11 @@ import { formatCode } from "../lib/e2e.js";
 
 // The key as tiles in groups of four, whatever its length. Give it a value to show,
 // or `filled` (characters typed so far) when it sits behind the key input, with
-// `caret` (the character the input's caret is before) to mark that tile.
-const KeyTiles = ({ value = "", label, filled, caret = filled }) => {
+// `caret` (the character the input's caret is before) to mark that tile. `picked` is the
+// [from, to) characters selected in the input: they are marked instead.
+const KeyTiles = ({ value = "", label, filled, caret = filled, picked = [0, 0] }) => {
   const cells = formatCode(value || "0".repeat(LIMITS.keyLength)).split("");
+  const [from, to] = picked;
   return (
     <div className="tiles" style={{ "--cells": cells.length }}>
       {cells.map((char, i) => {
@@ -20,7 +22,8 @@ const KeyTiles = ({ value = "", label, filled, caret = filled }) => {
             key={i}
             aria-hidden="true"
             className="tile"
-            data-next={index === caret ? "" : undefined}
+            data-next={from === to && index === caret ? "" : undefined}
+            data-picked={index >= from && index < to ? "" : undefined}
           >
             {value && char}
           </span>
