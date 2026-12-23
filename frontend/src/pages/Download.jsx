@@ -21,6 +21,9 @@ const PASSING = ["network", "server", "device"];
 const cleanCode = (typed) =>
   normalizeCode(typed).replace(/[^0-9A-Z]/g, "").slice(0, LIMITS.keyLength);
 
+// A place in the formatted key, counted in characters: there is a dash after every fourth.
+const tileAt = (position) => position - Math.floor(position / 5);
+
 const save = ({ blob, name }) => saveBlob(blob, plainName(name));
 
 const TextView = ({ item }) => {
@@ -100,6 +103,7 @@ const FileView = ({ item, savedBefore }) => {
 // link: { secret, code, createdAt } from a link or from before a refresh, { problem } for a link that cannot work, or null.
 const Download = ({ active, link }) => {
   const [code, setCode] = useState("");
+  const [caret, setCaret] = useState(0); // the tile the input's caret is at
   // { secret, code, file, item, ... }. file is what the server knows, item what this browser unlocked.
   const [transfer, setTransfer] = useState(null);
   const [progress, setProgress] = useState(link?.secret ? OPENING : null);
@@ -227,6 +231,7 @@ const Download = ({ active, link }) => {
     const secret = parseFragment(value.match(/#[\w-]+/)?.[0] ?? "");
     if (secret) {
       setCode("");
+      setCaret(0);
       open({ secret });
       return;
     }
@@ -236,7 +241,11 @@ const Download = ({ active, link }) => {
     setError("");
     if (isValidCode(next)) secretFor(next).catch(() => {});
     // Cleaning rewrites the value, which would throw the caret to the end while fixing a typo.
-    requestAnimationFrame(() => inputRef.current?.setSelectionRange(caret, caret));
+    // The tile is marked here too: React reports no selection change for this move.
+    requestAnimationFrame(() => {
+      inputRef.current?.setSelectionRange(caret, caret);
+      setCaret(tileAt(caret));
+    });
   };
 
   const handleSubmit = (e) => {
@@ -254,6 +263,7 @@ const Download = ({ active, link }) => {
     job.current?.abort();
     forget("received");
     setCode("");
+    setCaret(0);
     reset();
     headRef.current?.focus();
   };
@@ -380,7 +390,7 @@ const Download = ({ active, link }) => {
               style={{ "--cells": formatCode("0".repeat(LIMITS.keyLength)).length }}
               data-error={error ? "" : undefined}
             >
-              <KeyTiles filled={code.length} />
+              <KeyTiles filled={code.length} caret={caret} />
               <input
                 ref={inputRef}
                 id="downloadKey"
@@ -388,6 +398,7 @@ const Download = ({ active, link }) => {
                 type="text"
                 value={formatCode(code)}
                 onChange={handleKeyInput}
+                onSelect={(e) => setCaret(tileAt(e.target.selectionStart))}
                 readOnly={busy}
                 aria-invalid={error ? true : undefined}
                 aria-describedby="keyHint keyError"

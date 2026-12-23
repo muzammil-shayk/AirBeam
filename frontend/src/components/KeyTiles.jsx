@@ -3,8 +3,9 @@ import { LIMITS } from "../content.js";
 import { formatCode } from "../lib/e2e.js";
 
 // The key as tiles in groups of four, whatever its length. Give it a value to show,
-// or `filled` (characters typed so far) when it sits behind the key input.
-const KeyTiles = ({ value = "", label, filled }) => {
+// or `filled` (characters typed so far) when it sits behind the key input, with
+// `caret` (the character the input's caret is before) to mark that tile.
+const KeyTiles = ({ value = "", label, filled, caret = filled }) => {
   const cells = formatCode(value || "0".repeat(LIMITS.keyLength)).split("");
   return (
     <div className="tiles" style={{ "--cells": cells.length }}>
@@ -19,7 +20,7 @@ const KeyTiles = ({ value = "", label, filled }) => {
             key={i}
             aria-hidden="true"
             className="tile"
-            data-next={index === filled ? "" : undefined}
+            data-next={index === caret ? "" : undefined}
           >
             {value && char}
           </span>

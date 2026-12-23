@@ -702,7 +702,6 @@
     border: 2px solid var(--color-moss);
     border-radius: var(--r-in);
     caret-color: var(--color-deep);
-    overscroll-behavior: contain;
   }
   textarea.textbox {
     /* Takes the room the card has left, whatever is typed. */
@@ -762,7 +761,6 @@
     @apply -mx-1.5 flex flex-col overflow-y-auto px-1.5;
     flex: 1 1 0;
     min-height: 5rem;
-    overscroll-behavior: contain;
   }
   .row {
     @apply flex shrink-0 items-center gap-3 py-2;
@@ -830,7 +828,7 @@
   }
 
   /* One real input over the tiles: letter spacing drops each character into its tile,
-     so caret, selection and paste stay native. */
+     so selection and paste stay native. The white tile stands in for the caret. */
   .keyfield {
     @apply relative;
     /* clip, not hidden: a hidden box still scrolls when the caret reaches its edge */
@@ -848,7 +846,6 @@
   }
   .keyfield:focus-within .tile[data-next] {
     @apply bg-white;
-    box-shadow: inset 0 0 0 4px var(--color-deep);
   }
   .keyfield[data-error] .tile:not(.tile--dash) {
     box-shadow: inset 0 0 0 2px var(--color-rust);
@@ -856,11 +853,11 @@
   .keyfield input {
     @apply absolute bg-transparent;
     inset: 4px auto 4px 4px;
-    /* One spare cell, so the caret after the last character never scrolls the row. */
+    /* One spare cell, so typing past the last character never scrolls the row. */
     width: calc(100% + var(--cell));
     padding-left: calc((var(--cell) - 1ch) / 2);
     letter-spacing: calc(var(--cell) - 1ch);
-    caret-color: var(--color-deep);
+    caret-color: transparent;
     outline: none;
   }
   .hintline {
@@ -1035,6 +1032,10 @@
 
 /* The system's own colours: the page's teal and light blue are gone there, so say which is open. */
 @media (forced-colors: active) {
+  /* The white tile is not drawn there, so the caret comes back. */
+  .keyfield input {
+    caret-color: auto;
+  }
   .nav__page[aria-current] {
     forced-color-adjust: none;
     background-color: Highlight;

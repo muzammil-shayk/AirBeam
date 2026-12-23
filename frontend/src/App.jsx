@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import Navbar from "./components/NavBar.jsx";
 import Footer from "./components/Footer.jsx";
 import SEOSection from "./components/SEOSection.jsx";
@@ -45,7 +46,9 @@ const App = () => {
 
   const show = (next) => {
     measure();
-    setPage(next);
+    // At once, and focus in the same tap: iOS opens the keyboard only then, and the pane is inert until React commits.
+    flushSync(() => setPage(next));
+    if (next === "download") document.getElementById("downloadKey")?.focus({ preventScroll: true });
   };
 
   useEffect(() => remember("page", { page, createdAt: Date.now() }), [page]);
