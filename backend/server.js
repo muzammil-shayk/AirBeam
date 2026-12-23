@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import uploadRoutes from "./routes/upload.js";
 import downloadRoutes from "./routes/download.js";
 import cleanupOldFiles from "./services/cleanup.js";
+import connectWithRetry from "./utils/connect.js";
 import cron from "node-cron";
 
 const app = express();
@@ -17,12 +18,11 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
-// Connect to MongoDB. Mongoose retries on its own, so a failure here is
-// logged and left alone rather than taking the whole process down with it.
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected"))
-  .catch((err) => console.error("MongoDB connection error:", err));
+// Connect to MongoDB. Not awaited: the server answers meanwhile, and an unreachable database is
+// retried instead of taking the whole process down with it.
+connectWithRetry(() => mongoose.connect(process.env.MONGO_URI)).then(() =>
+  console.log("MongoDB connected")
+);
 
 // Both jobs are scheduled outside the connect promise: if Mongo is unreachable at
 // boot, the keep-alive ping still has to run or Render puts the instance to sleep.
