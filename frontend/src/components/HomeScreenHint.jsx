@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Share, EllipsisVertical, SquarePlus, X } from "lucide-react";
 import { HOME_SCREEN } from "../content.js";
+import { hasTransferred } from "../lib/used.js";
 
 const DISMISS_KEY = "airbeam.homeScreenHint.dismissed";
 
@@ -36,12 +37,16 @@ const ICONS = {
   generic: <SquarePlus className="hint__icon" aria-hidden="true" />,
 };
 
-const HomeScreenHint = () => {
+// done: this page has a result on screen. The hint comes with it, or is there from the start of a
+// later visit; it never turns up under someone who is in the middle of something.
+const HomeScreenHint = ({ done }) => {
   const [platform] = useState(detectPlatform);
   const [hidden, setHidden] = useState(wasDismissed);
+  const [used, setUsed] = useState(hasTransferred);
+  if (done && !used) setUsed(true);
 
   // Read again each time: both pages hold this hint, and it may have been closed on the other one.
-  if (!platform || hidden || wasDismissed()) return null;
+  if (!platform || !used || hidden || wasDismissed()) return null;
 
   const dismiss = () => {
     setHidden(true);

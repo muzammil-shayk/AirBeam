@@ -213,7 +213,7 @@ export const HOW = {
     },
     {
       title: "It clears itself",
-      text: "Anyone with the key can download it, as often as they like, for 5 minutes. Then it is deleted.",
+      text: "Anyone with the key or the link can download it, as often as they like, for 5 minutes, then it is deleted. Share it only with people it is meant for.",
     },
   ],
   sampleKey: "K7RMQ2XA9B3C",
@@ -228,29 +228,14 @@ export const FEATURES = {
         "Paste a link, an address or a page of notes. It opens as text on the other device, with a copy button.",
     },
     {
-      title: "Whole folders",
+      title: "Whole folders, many files",
       description:
-        "Send a folder as it is. It arrives as one ZIP with every subfolder in place.",
+        "A folder arrives as one ZIP with every subfolder in place. One key holds up to 1000 files and 200\u00a0MB, and several files are packed into one ZIP.",
     },
     {
-      title: "Phone to computer, and back",
+      title: "Phone or computer, no login",
       description:
-        "It runs in the browser on both ends. Scan the QR code from a phone, or type the key on a computer.",
-    },
-    {
-      title: "No login, no email",
-      description:
-        "Nobody signs up to send and nobody signs up to receive. The key is all you need.",
-    },
-    {
-      title: "Up to 200\u00a0MB at once",
-      description:
-        "As many as 1000 files per key. Several files are packed into one ZIP for you.",
-    },
-    {
-      title: "One key, any number of people",
-      description:
-        "Anyone with the key or the link can download until the 5 minutes end, so share it only with people it is meant for.",
+        "It runs in the browser on both ends. Nobody signs up or gives an email: scan the QR code, or type the key.",
     },
     {
       title: "Locked from end to end",
@@ -266,7 +251,6 @@ export const FEATURES = {
 };
 
 export const FOOTER = {
-  tagline: "No-login sharing for files, folders and text.",
   copyright: "© 2026 Developed by M. Muzammil. All rights reserved.",
   linksLabel: "M. Muzammil elsewhere",
   links: [

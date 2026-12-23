@@ -13,6 +13,7 @@ import { extension, formatBytes, plainName } from "../lib/files.js";
 import { secretFor } from "../lib/keys.js";
 import { saveBlob } from "../lib/saveBlob.js";
 import { forget, remember } from "../lib/session.js";
+import { noteTransfer } from "../lib/used.js";
 
 const OPENING = { stage: "opening", percent: 0 };
 // After these, the same link can still work on a second try.
@@ -139,6 +140,7 @@ const Download = ({ active, link }) => {
     const report = (next) => !signal.aborted && setProgress(next);
     const loaded = await fetchItem(found.secret, found.file, report, signal);
     if (signal.aborted) return;
+    noteTransfer();
     const saved = found.file.size > LIMITS.autoDownload && loaded.kind !== "text";
     if (saved) save(loaded); // the tap on Download asked for it
     const late = Date.now() >= new Date(found.file.createdAt).getTime() + LIMITS.lifetimeMs;
@@ -440,7 +442,7 @@ const Download = ({ active, link }) => {
         </form>
       )}
 
-      <HomeScreenHint />
+      <HomeScreenHint done={Boolean(item)} />
     </section>
   );
 };

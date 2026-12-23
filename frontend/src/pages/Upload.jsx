@@ -23,6 +23,7 @@ import {
 } from "../lib/files.js";
 import { prepareKey } from "../lib/keys.js";
 import { forget, recall, remember } from "../lib/session.js";
+import { noteTransfer } from "../lib/used.js";
 
 const MODES = canPickFolders(
   navigator,
@@ -54,6 +55,9 @@ const Upload = ({ active }) => {
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [scanning, setScanning] = useState(false);
+  // Once something is chosen or typed, the QR frame starts loading. A new round is a new, empty frame.
+  const [warm, setWarm] = useState(false);
+  const [round, setRound] = useState(0);
   const [touch] = useState(touchOnly);
   const headRef = useRef(null);
   const folioRef = useRef(null);
@@ -68,6 +72,7 @@ const Upload = ({ active }) => {
   const busy = uploading || scanning;
   const picker = mode === "folder" ? "folder" : "files";
   const rows = toRows(files);
+  if (!warm && (files.length > 0 || text)) setWarm(true);
 
   useEffect(() => {
     filesRef.current = files;
@@ -184,6 +189,7 @@ const Upload = ({ active }) => {
     try {
       const session = await send(isText ? { text } : { entries: files }, setProgress);
       remember("sent", session);
+      noteTransfer();
       setSent(session);
       setExpired(false);
       if (isText) setText("");
@@ -202,6 +208,8 @@ const Upload = ({ active }) => {
     setSent(null);
     setExpired(false);
     setError("");
+    setWarm(false);
+    setRound((n) => n + 1);
   };
 
   const handleExpire = useCallback(() => setExpired(true), []);
@@ -317,8 +325,8 @@ const Upload = ({ active }) => {
         </p>
       </div>
 
-      {sent && !expired && (
-        <KeyCard sent={sent} onExpire={handleExpire} onAgain={handleAgain} />
+      {(sent ? !expired : warm) && (
+        <KeyCard key={round} sent={sent} onExpire={handleExpire} onAgain={handleAgain} />
       )}
       {sent && expired && (
         <div className="card">
@@ -500,7 +508,7 @@ const Upload = ({ active }) => {
         </div>
       )}
 
-      <HomeScreenHint />
+      <HomeScreenHint done={Boolean(sent)} />
     </section>
   );
 };

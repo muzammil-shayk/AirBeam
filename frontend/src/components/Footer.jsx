@@ -14,7 +14,6 @@ const Footer = () => (
           loading="lazy"
           className="footer__logo"
         />
-        <p className="footer__tagline">{FOOTER.tagline}</p>
       </div>
       <nav aria-label={FOOTER.linksLabel}>
         <ul className="footer__links">

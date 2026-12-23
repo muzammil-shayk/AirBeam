@@ -823,6 +823,26 @@
   .qr iframe {
     @apply absolute inset-0 h-full w-full border-0;
   }
+  .qr iframe[data-empty] {
+    opacity: 0;
+  }
+  /* "Drawing" is said only if the code really is not there yet. */
+  .qr__note {
+    animation: fade 200ms 300ms backwards;
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* The frame loading ahead of time: out of the flow, unseen and out of reach. */
+  .warm {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
   .qr__note {
     @apply p-6 text-center text-balance text-soft;
   }
@@ -911,11 +931,11 @@
 
   /* ---------- below the stage: a white sheet standing on the edge of one deep base ---------- */
   .about {
-    --lap: 7rem; /* how far the sheet reaches over the base */
-    @apply pt-16 sm:pt-24;
+    --lap: 4rem; /* how far the sheet reaches over the base */
+    @apply pt-6 sm:pt-12;
   }
   .sheet {
-    @apply relative z-1 bg-white py-10 sm:py-14;
+    @apply relative z-1 bg-white py-7 sm:py-9;
     margin-inline: max(var(--side), (100% - 72rem) / 2);
     padding-inline: var(--pad);
     border-radius: var(--r-card);
@@ -936,31 +956,32 @@
     letter-spacing: -0.025em;
   }
   .steps {
-    @apply mt-8 grid gap-12 md:grid-cols-3 md:gap-10 lg:gap-16;
+    @apply mt-5 grid gap-8 md:mt-7 md:grid-cols-3 md:gap-10 lg:gap-16;
   }
   .steps__art {
-    @apply mb-5 flex max-w-xs items-end md:h-28;
+    @apply mb-3.5 flex max-w-xs items-end md:mb-2.5 md:h-20;
   }
   .steps .art {
-    margin-left: -0.7rem;
+    @apply h-14 w-18 md:h-19 md:w-25;
+    margin-left: -0.4rem;
   }
   .steps h3 {
     @apply text-2xl font-bold tracking-tight;
   }
   .steps p {
-    @apply mt-1.5 max-w-sm text-soft;
+    @apply mt-1 max-w-sm text-soft;
   }
   .steps .time {
-    @apply justify-end;
+    @apply min-h-11 justify-end;
   }
   .facts {
-    @apply grid gap-10 pb-14 sm:gap-14 sm:pb-20;
+    @apply grid gap-6 pb-8 sm:gap-8 sm:pb-10;
     margin-top: calc(var(--lap) * -1);
-    padding-top: calc(var(--lap) + clamp(3.5rem, 7vw, 6rem));
+    padding-top: calc(var(--lap) + clamp(2rem, 4vw, 3rem));
     border-radius: var(--r-card) var(--r-card) 0 0;
   }
   .facts__list {
-    @apply grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-12;
+    @apply grid gap-x-8 gap-y-5 sm:grid-cols-2 sm:gap-y-7 lg:grid-cols-5 lg:gap-x-6;
   }
   /* Titles in a row end on one line, so the texts under them start on one line. */
   .facts__list > div {
@@ -982,16 +1003,13 @@
     border-radius: 0 0 var(--r-card) var(--r-card);
   }
   .footer__inner {
-    @apply grid gap-8 pt-6 pb-8 sm:pt-10 sm:pb-10 md:grid-cols-[1fr_auto] md:items-end;
+    @apply grid gap-3 pt-2 pb-5 sm:pb-7 md:grid-cols-[1fr_auto] md:items-center;
   }
   .footer__logo {
-    @apply h-16 w-auto text-ink sm:h-20;
+    @apply h-12 w-auto text-ink sm:h-14;
     filter: invert(1); /* the same black file (and its alt text) drawn light */
     /* Lines the first dot up with the text below. */
     margin-left: -0.15rem;
-  }
-  .footer__tagline {
-    @apply mt-3;
   }
   .footer__links {
     @apply -mx-3 flex flex-wrap;
